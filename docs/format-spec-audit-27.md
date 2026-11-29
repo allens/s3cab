@@ -9,7 +9,8 @@ a multipart upload refused at completion. The set is runs 22–27: backups on
 [Windows](format-spec-audit-24.md); restores on [Linux](format-spec-audit-25.md),
 [macOS](format-spec-audit-26.md) and Windows (this run).
 
-- **Program:** [`csrestore/`](../scripts/cleanroom/restorers/csrestore/), C# 5 built with the
+- **Program:**
+  [`csrestore/`](https://github.com/allens/s3cab/tree/9d2399947d1a9cdbddc2bb60c0b12a537d948144/scripts/cleanroom/restorers/csrestore), C# 5 built with the
   `csc.exe` that ships with .NET Framework 4.8, and no S3 library. It is the reconcile phase's
   program, which changed the first phase's; its notes, logs and test tools stay with the run,
   outside the repo.

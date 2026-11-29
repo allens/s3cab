@@ -35,10 +35,11 @@ On Fable 5.1 at `xhigh` once more (2026-11-09 and 2026-11-10): backups on
 [Windows](../../docs/format-spec-audit-24.md), restores on
 [Linux](../../docs/format-spec-audit-25.md), [macOS](../../docs/format-spec-audit-26.md) and
 [Windows](../../docs/format-spec-audit-27.md).
-On Fable 5.2 at `xhigh` (2026-11-25 and 2026-11-27): backups on
+On Fable 5.2 at `xhigh` (2026-11-25 to 2026-11-28): backups on
 [Linux](../../docs/format-spec-audit-28.md), [Windows](../../docs/format-spec-audit-29.md) and
 [macOS](../../docs/format-spec-audit-30.md); restores on
-[Linux](../../docs/format-spec-audit-31.md) and [macOS](../../docs/format-spec-audit-32.md).
+[Linux](../../docs/format-spec-audit-31.md), [macOS](../../docs/format-spec-audit-32.md) and
+[Windows](../../docs/format-spec-audit-33.md).
 Diffing a new run's list against the last one is what makes a re-run worth
 doing — an item that reappears is a fix that didn't land.
 

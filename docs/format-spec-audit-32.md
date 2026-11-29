@@ -2,10 +2,10 @@
 
 One of the six runs of a real set: each role on each platform, run in CI on Claude Fable 5.2 at
 `xhigh`, all reading the spec of 2026-10-30 as of
-[PR #527](https://github.com/allens/s3cab/pull/527). The set so far: backups on
+[PR #527](https://github.com/allens/s3cab/pull/527). The set is runs 28–33: backups on
 [Linux](format-spec-audit-28.md), [Windows](format-spec-audit-29.md) and
-[macOS](format-spec-audit-30.md); restores on [Linux](format-spec-audit-31.md) and macOS (this
-run).
+[macOS](format-spec-audit-30.md); restores on [Linux](format-spec-audit-31.md), macOS (this run)
+and [Windows](format-spec-audit-33.md).
 
 - **Program:** [`swiftrestore/`](../scripts/cleanroom/restorers/swiftrestore/), Swift 6 with
   Foundation, and macOS's libcurl, zlib, CommonCrypto and ICU through a bridging header; no S3
