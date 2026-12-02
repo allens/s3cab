@@ -102,3 +102,12 @@ seed of a future "platform / release" epic).
   written with the code in view. Language open (JavaScript or Python). Split out of the
   clean-room backup (ADR-0096), whose first run on the full spec came out far past a
   half-hour read.
+- **Revisit AWS's credential daemon (credsd) when it leaves preview.**
+  [Announced 2026-12](https://aws.amazon.com/about-aws/whats-new/2026/12/aws-credential-daemon/):
+  it seals keys, sign-in sessions and Roles Anywhere private keys under a hardware-backed key
+  and serves them through `credential_process`, so s3cab already works with it via `--profile`.
+  It is a preview with no format or API promise, for macOS (Apple silicon) and Linux only;
+  Windows is planned for 2027. Then: name it beside `op`/`pass`/`security`/`secret-tool` in
+  [guide/aws.md](../guide/aws.md)'s *Keeping the secret out of plaintext*, and as a sealed home
+  for the Roles Anywhere key, which s3cab's own mode keeps as a plaintext `client.key`. Check
+  first: the exact profile line, and whether it will hold a non-AWS key pair (R2, B2).
