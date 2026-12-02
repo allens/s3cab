@@ -102,12 +102,35 @@ seed of a future "platform / release" epic).
   written with the code in view. Language open (JavaScript or Python). Split out of the
   clean-room backup (ADR-0096), whose first run on the full spec came out far past a
   half-hour read.
-- **Revisit AWS's credential daemon (credsd) when it leaves preview.**
-  [Announced 2026-12](https://aws.amazon.com/about-aws/whats-new/2026/12/aws-credential-daemon/):
-  it seals keys, sign-in sessions and Roles Anywhere private keys under a hardware-backed key
-  and serves them through `credential_process`, so s3cab already works with it via `--profile`.
-  It is a preview with no format or API promise, for macOS (Apple silicon) and Linux only;
-  Windows is planned for 2027. Then: name it beside `op`/`pass`/`security`/`secret-tool` in
-  [guide/aws.md](../guide/aws.md)'s *Keeping the secret out of plaintext*, and as a sealed home
-  for the Roles Anywhere key, which s3cab's own mode keeps as a plaintext `client.key`. Check
-  first: the exact profile line, and whether it will hold a non-AWS key pair (R2, B2).
+- **Retire the Roles Anywhere signer in favour of an AWS tool behind a `credential_process`
+  profile, and decide whether the provisioning half stays. Build nothing more on Roles
+  Anywhere.** The mode was built to avoid a stored long-lived key, and its own `client.key` is
+  one: a ten-year key in a plaintext file. Two AWS tools do the same exchange and keep the key
+  where it cannot be copied, and s3cab already works with both via `--profile` with no code of
+  ours.
+  - **Goes:** the signer in [src/lib/roles-anywhere.mjs](../src/lib/roles-anywhere.mjs),
+    `--roles-anywhere` on `provider` and `setup`, the Roles Anywhere branch and its two error
+    cases in [src/lib/auth.mjs](../src/lib/auth.mjs), and `@smithy/signature-v4`.
+    [ADR-0057](../docs/adr/0057-roles-anywhere-credential-mode.md) gets superseded.
+  - **To decide: the provisioning half** — the certificate generator, the identity template,
+    [src/lib/stack-arns.mjs](../src/lib/stack-arns.mjs), `aws --roles-anywhere` and
+    `@aws-sdk/client-cloudformation`. Neither AWS tool generates a certificate or sets up the
+    AWS side, so this is the easy way to get an identity to hand them. The other choice is to
+    drop Roles Anywhere entirely and point people at `aws sso login` or a key.
+  - **Today: [`aws_signing_helper`](https://github.com/aws/rolesanywhere-credential-helper)**,
+    which ADR-0057 rejected. It signs with a key held in the Windows certificate store (the
+    user's "MY" store, through CNG), the macOS Keychain, a TPM or a PKCS#11 token, and the key
+    never leaves the store. A process running as the user can still ask the store to sign.
+  - **Later: [credsd](https://github.com/aws/credential-daemon)**, which also seals access
+    keys and sign-in sessions and refreshes them. It is a preview with no format or API
+    promise, for macOS (Apple silicon) and Linux only. Windows is on its roadmap for 2027,
+    with a DPAPI key store that any process running as the daemon's account can read, and the
+    install shape undecided.
+  - **Replaces the mode:** a recipe in [guide/aws.md](../guide/aws.md)'s *Keeping the secret
+    out of plaintext*, beside `op`/`pass`/`security`/`secret-tool`. s3cab never writes
+    `~/.aws/config`, so the user adds the profile line by hand.
+  - **Check first:** run a backup through a signing-helper profile on Windows with the test
+    identity imported as a PFX; whether `certutil -importPFX` leaves the key exportable; whether
+    AWS ships the helper prebuilt; the same test under WSL with
+    `creds bootstrap aws-roles-anywhere`; and whether credsd will hold a non-AWS key pair (R2,
+    B2).
