@@ -275,13 +275,22 @@ away.
   own bytes mean your own write, retried after a lost response, and the lock is yours. Anything
   else means another run took that instant, so take a fresh one and write again.
 - Remove the lock when the run ends, success or failure, but not while the run's requests may
-  still be in flight. A hard stop — a crash, a lost machine, a killed process — leaves one.
+  still be in flight: wait for every request you sent to get its answer or fail, as s3cab
+  does. One your library gave up on, after a timeout, can still land at the store after the
+  lock is gone, a gap no client can close. A hard stop — a crash, a lost machine, a killed
+  process — leaves the lock.
 - A lock never expires. Its age says nothing about whether its run is alive: a first backup
   runs for hours. What does is its process.
 - A run whose `BY`, `OS` and `PIDNS` are the lock's own may remove the lock once its process
   (its `PID`) is gone. A `PIDNS` absent on both sides matches.
 - A lock whose `OS` or `PIDNS` differs, whose `OS` is absent, or whose `PID` is absent or
-  isn't a whole number from 1 up, in decimal digits with no leading zero, is never judged.
+  isn't a whole number from 1 up, in the ASCII digits `0` to `9` with no leading zero, is
+  never judged.
+- A known gap, left open: two machines with one `user@machine`, such as a cloned machine, or
+  one user name on two machines with one host name, each judge the other's locks by their own
+  process table, and can remove a live one. macOS and Windows write no `PIDNS`, and every
+  Linux machine's first process table has the same one. Give each machine that shares a
+  bucket a name of its own.
 - Any other leftover is removed by a person who knows the run is dead; in s3cab, `unlock`.
 - Like `.info`, these are rules for tools that follow the spec, not enforcement: anyone
   holding the bucket's write keys can ignore them.
@@ -299,8 +308,8 @@ takes the index after the highest in use, and the next one up if another run got
 first, so two runs — even at the same moment — simply land on different numbers. The index
 tells two *files* apart and makes no claim about time: gaps in the sequence are normal (see
 compaction below), and *when* and *who* live inside the rows. `<n>` is a whole number from 1
-up, in decimal digits with no leading zero, and a key spelled any other way, such as
-`objects.deleted-01.tsv`, is not a record.
+up, in the ASCII digits `0` to `9` with no leading zero, and a key spelled any other way,
+such as `objects.deleted-01.tsv` or one in full-width digits, is not a record.
 
 **Read every `objects.deleted-<n>.tsv` key, and treat them as one set.** Nothing depends on
 which file a row sits in. Set malformed rows aside first; when two of the rows left list the
@@ -505,10 +514,11 @@ For a file row:
   no separator and no limit. A leading zero is allowed. This column holds file sizes and
   nothing else, so its sum is the backup's total. It is the size the file had when its
   modification time was read, just before its content was hashed.
-- **mtime** — the file's modification time as exactly `YYYY-MM-DDTHH:MM:SS.sssZ`: 24
-  characters, always three fractional digits, always a literal trailing `Z`. Never a
-  `+00:00` offset, never a comma for the decimal point, never a different digit count. And
-  always a real instant: a day the proleptic Gregorian calendar has, hours `00` to `23`,
+- **mtime** — the file's modification time as exactly `YYYY-MM-DDTHH:MM:SS.sssZ`, each
+  letter but `T` and `Z` an ASCII digit `0` to `9`: 24 characters, always three fractional
+  digits, always a literal trailing `Z`. Never a `+00:00` offset, never a comma for the
+  decimal point, never a different digit count. And always a real instant: a day the
+  proleptic Gregorian calendar has, months `01` to `12`, hours `00` to `23`, minutes and
   seconds `00` to `59`. That calendar's year `0000` is a leap year, and its October 1582
   has all 31 days, whatever a date library says.
   Many date parsers turn 30 February into 2 March, or hour 24 into the next day, without a
@@ -568,8 +578,9 @@ strings so every tab and space shows:
 
 ### Row types
 
-A row's first character says what it is: `@` a property of the whole file, `-` a file, and
-`#` a path a restore doesn't act on.
+A row's type is its first field, trimmed: `-` is a file, a type starting with `@` a property
+of the whole file, and one starting with `#` a path a restore doesn't act on. Any other, such
+as `-x` or `--`, is a type no reader knows, and [refuses the file](#valid-and-invalid-files).
 
 | Type | Column 2 | Column 4 | Last column |
 | --- | --- | --- | --- |
@@ -636,7 +647,10 @@ spelled, where the disk ignores case they already agree, though Python's `realpa
 case-sensitive Windows folder, `Photos` and `photos` are two folders, and a link to the one
 beside a member directory named as the other leads out. A
 writer's own working folder inside a member directory, such as s3cab's `.s3cab`, counts as
-out: nothing in it gets a row, so its target would be recorded nowhere.
+out: nothing in it gets a row, so its target would be recorded nowhere. So does a volume
+mounted on a folder inside a member directory: its real path is its own path, so by the
+comparison it leads in, but the walk never enters it, and nothing on the volume would get a
+row. s3cab gives it an `#error` row, since Node can't read a junction to a volume.
 
 A link out of the backup is an error because its content may look saved and isn't — a
 directory link can hide a whole tree. Add the target's directory to the set, or leave the link
@@ -653,7 +667,11 @@ somewhere this computer can't resolve. As a test, following a broken link fails 
 
 Any other failure is somewhere this computer can't resolve: on Windows, winerror 53 (a host
 that doesn't answer) or 67 (no such share), say, though Python raises `FileNotFoundError`
-for those too.
+for those too. Test with a stat through the link, not with its real path: on Windows, a link
+to a directory on a volume with no drive letter and no mount folder has no real path to
+give, and fails as not found, though a stat through it reaches the directory. A link a stat
+reaches isn't broken; if its real path then can't be had, it is somewhere this computer
+can't resolve, as s3cab finds.
 
 The one link that is followed is a **member directory itself**: you named it as one, so it is
 walked, and recorded in `@SET DIR` as its [real path](#paths).
@@ -796,7 +814,8 @@ matches nothing, so every row beneath it is refused.
 
 **A Windows path** is told by its first characters alone, whatever machine reads it:
 
-- a drive letter, upper or lower case, then `:`, then `\` or `/` (`C:\`, `c:/`);
+- a drive letter, one of the ASCII letters `A` to `Z` or `a` to `z`, then `:`, then `\` or
+  `/` (`C:\`, `c:/`), so `É:\x` is a POSIX path;
 - or any two separators, `\` or `/` (`\\server\share`, `//server/share`, and `\\?\C:\` too).
 
 Every other path is a POSIX path. Its root is the two separators for a share, the letter,
@@ -815,6 +834,9 @@ are yours to edit: on Windows paths, where two spellings name one file, `@SET DI
 matched against paths case-insensitively. Both are lowercased by Unicode's full default
 case mapping, Final_Sigma included, as JavaScript's `toLowerCase()` does, and never
 normalized — so a `DIR` row hand-edited into another case still holds its file rows. The
+mapping grows with each Unicode version, so a reader on an older one may leave a character
+cased since as it is, and two readers then disagree about a `DIR` recased in one. s3cab's is
+the Unicode version of the ICU in the Node it runs on. The
 whole path lowercased at once and each segment lowercased alone come out the same: neither
 `\` nor `/` is cased or case-ignorable, so a sigma's context stops at a separator either way.
 s3cab lowercases the whole path. Every
@@ -839,9 +861,9 @@ After an exact prefix, though, any separator of the path's kind counts: `C:\P\a`
 claim `…\trees\edgeX\file.txt`. Decide first whether the `DIR` is a
 [Windows path](#paths), from the row as written, and so what its root is. Then, after the
 root, ignore every separator of the `DIR`'s own kind that it ends with, so `C:\foo\\` is
-`C:\foo\` and `/p//` is `/p/`, while `/` and `C:\` stay as they are. Split both the directory
-and the path into segments: a valid
-path has no empty segment, so a `DIR` with a doubled separator anywhere else after its root
+`C:\foo\` and `/p//` is `/p/`, while `/` and `C:\` stay as they are. One that ends in none,
+such as a hand-edited `/home/me/Photos`, matches as if it ended in one. Split both the
+directory and the path into segments: a valid path has no empty segment, so a `DIR` with a doubled separator anywhere else after its root
 matches nothing, and every path under it is refused. Nor does a `DIR` that isn't an absolute
 path match anything, nor a share `DIR` with no server or no share name (`\\`, `\\server\`),
 and one holding a NUL holds no valid file row, since none may hold one. A `DIR` that is `/`,
@@ -903,19 +925,13 @@ alone, not on the `@SET DIR` it is under or on the other rows restored. In detai
   it as that, so a deliberately deleted one leaves the exit status alone. Paths of different
   kinds can land on one file too, `/C/a.txt` and `C:\a.txt`, or `/UNC/nas/photos/x` and
   `\\nas\photos\x`, though only a hand edit puts both in a snapshot.
-  Something in the way is reported, exit 1:
-  - a file at `<output>` itself, which is in the way of every row;
-  - a folder where a file should land;
-  - a file where one of its folders should be;
-  - a link, or a Windows junction, where one of its folders inside `<output>` should be, since
-    writing through it would land the file wherever it points.
-
-  A link at the file's own name is a file already there. `<output>` itself, and any folder
-  above it, may be a link: you named it, as with a member directory. Nothing else already in
+  Something in the way is reported, exit 1, as the [reading checklist](#reading) sets out,
+  and a file at `<output>` itself is in the way of every row. Nothing else already in
   `<output>` is touched.
 
-**None of this binds you.** A different layout is a different tool making a different
-decision, not a misreading of the format.
+**None of this binds you**, bar what the reading checklist makes a rule: what is in the way,
+and telling a file this restore wrote from one there before. A different layout is a
+different tool making a different decision, not a misreading of the format.
 
 **A stored `mtime` is rounded to the nearest millisecond**, a tie to the later one, which is
 coarser than some filesystems keep — NTFS records 100-nanosecond ticks, ext4 nanoseconds.
@@ -1019,7 +1035,9 @@ of three things:
   for one path in two rows, a malformed one included, so a malformed twin refuses its
   well-formed sibling too. Check one path running through
   another last, among the rows every other check let through: a row refused for any other
-  reason blocks nothing, since it lands nowhere. A `..` segment matters most, since a
+  reason blocks nothing, since it lands nowhere. These are checks of the file alone, the
+  same on every machine; a row the destination refuses later, such as a name Windows can't
+  hold, still blocks the row it runs through. A `..` segment matters most, since a
   hand-added one would walk a naive restorer out of its output directory. A `@SET DIR` row isn't checked for
   one, and needn't be: a file row under it holds its segments, so a `DIR` with a `.` or `..`
   refuses every row beneath it. A `#` row repeating a file row's path also makes the file
@@ -1116,8 +1134,8 @@ For a restorer, or anything else that reads the files.
   error, makes the file damaged.
 - Asked for a set's latest snapshot, s3cab takes the key directly under
   `snapshots/<set>/` whose [name](#the-last-line) sorts last:
-  - It ignores any key not named exactly `YYYYMMDDTHHMM.tsv.gz`, digits in those places
-    and nothing more.
+  - It ignores any key not named exactly `YYYYMMDDTHHMM.tsv.gz`, the ASCII digits `0` to `9`
+    in those places and nothing more.
   - It doesn't check that the digits make a date, so a hand-placed `20261345T9999.tsv.gz`
     counts, and sorts by its text like any other.
   - It ignores any key in a folder below, such as
@@ -1194,10 +1212,15 @@ For a restorer, or anything else that reads the files.
     twin's path finds the file the first row wrote. Keep each written file's identity, as
     s3cab does, so a twin still finds it after something else has changed it in place.
   - Don't rely on that identity lasting the run: FAT and exFAT on Linux number a file anew
-    once it leaves the cache. Where it doesn't match, take each path you wrote that differs
-    from the twin only in letter case, Unicode normalization or trailing dots, and read its
-    device and inode again beside the twin's: the same pair at that moment is the same
-    entry, whatever has been put there since. The spelling only picks which paths to read.
+    once it leaves the cache. Where it doesn't match, take each path you wrote whose loose
+    spelling is the twin's, and read its device and inode again beside the twin's: the same
+    pair at that moment is the same entry, whatever has been put there since. The spelling
+    only picks which paths to read, so one looser than s3cab's costs only reads, and one
+    narrower misses a twin: the second row is skipped, exit 0, and a file isn't restored.
+    s3cab's loose spelling is the path in NFKC, then upper case, then lower case, each
+    name's trailing dots removed.
+  - A short name such as `LONGFI~1.TXT`, on a disk that keeps them, is a twin of its long
+    name no spelling finds. s3cab misses it where the disk renumbers files: a known gap.
   - One there before is skipped, unless asked to overwrite. A skip alone exits 0, though it
     checks nothing about the file.
   - One this restore wrote is two rows landing on one file, however differently their paths
@@ -1207,6 +1230,15 @@ For a restorer, or anything else that reads the files.
     as a collision.
   - s3cab checks the destination first, and fetches nothing for a row it skips, so a skip
     wins over a hash already found missing or withheld.
+- Never remove or replace a folder to land a file, and never write through a link at the
+  file's own name: a link there is a file already there, skipped, or overwritten by replacing
+  the link itself. Report what is in the way, exit nonzero, and restore the rest:
+  - a folder where the file itself should land;
+  - a file where one of its folders should be;
+  - restoring under a folder you chose, a link, or a Windows junction, where one of the
+    file's folders inside it should be, since writing through it would land the file
+    wherever it points. The chosen folder itself, and any folder above it, may be a link:
+    it was named, as a member directory is.
 - Set each restored file's modification time to the stored one, [to the
   millisecond](#paths). s3cab sets its access time to the same instant.
 - Read each modification time back. s3cab doesn't read the access time back.
@@ -1415,6 +1447,9 @@ For a restorer, or anything else that reads the files.
   found inside it are not. Resolve it once, for the walk and its `@SET DIR` row both: resolved
   again after the walk, it names wherever the link points by then, and no row is under it.
   Hidden and system files are ordinary files.
+- Open each entry by the exact name its folder's listing gave. On Windows that means through
+  `\\?\`: a plain path drops a name's trailing dot or space, and then reads a neighbour's
+  bytes or finds nothing, as the hints below show.
 - Leave out what you choose to, if your tool offers that; nothing requires it.
 - Write a row per entry:
   - a [file row](#the-columns) for each file: the SHA-256 of its content in lowercase hex,
@@ -1434,7 +1469,8 @@ For a restorer, or anything else that reads the files.
     had vanished by then or was no longer a regular file, a file whose modification time
     the 24-character form can't hold (before the year 0000 or past 9999, after rounding to
     the millisecond), and a [link](#links) leading out of the backup or somewhere this
-    computer can't resolve;
+    computer can't resolve. Any `#error` row makes the run exit nonzero, once the snapshot
+    is written and, if you upload it, uploaded: what it names is in no backup;
   - no row for a directory you walk, since its files' paths carry it, any other link, a
     pipe, socket or device, or an entry that vanished between being listed and its type
     being known. A listing on NTFS, ext4 or APFS gives each entry's type with its name, so
@@ -1493,6 +1529,9 @@ For a restorer, or anything else that reads the files.
   the walk is over and before it hashes a file, so a run it would refuse hashes nothing. A
   tool with no local copy can HEAD the key before hashing for the same early answer, though
   the 412 still decides.
+- Say so when the name sorts before the set's latest snapshot, as after the clock goes back:
+  no reader takes it as the latest until a later one comes. s3cab warns when it sorts before
+  the latest of its own local copies, and publishes it; a tool may refuse it instead.
 
 Lay the rows out in [canonical form](#canonical-form) too, so the file reads as a table.
 
@@ -1600,13 +1639,18 @@ Lay the rows out in [canonical form](#canonical-form) too, so the file reads as 
   Write first, look second: two runs that start together must each see the other. s3cab
   writes it before the walk, and holds it for the whole run. A `.info` claim decides
   nothing about objects, and needs no lock.
+- Taking the snapshot in the same run, take its `START` once the lock is written, as s3cab's
+  `backup` does. A delete that ended in between records rows later than `START` for content
+  this run then stores again, so a later loss of that content reads as deliberate. A
+  snapshot taken earlier and uploaded later, as by s3cab's `snapshot` and then
+  `upload --snapshot`, has that gap: a limit of the record.
 - Name the set in the lock's `SET` whenever the upload is for one, so that
   [retiring it](#who-holds-a-set) is refused while the upload runs.
 - Of the locks you find, one with your own `BY`, `OS` and `PIDNS` whose process is gone is a
   dead run's: remove it. Any other lock is alive until a person says otherwise.
 - On any `delete-` lock still alive, remove your own and refuse.
-- Remove the lock when the upload ends, success or failure, once no request is in flight.
-  Report one you couldn't remove, with its id, so a person can.
+- Remove the lock when the upload ends, success or failure, once every request you sent has
+  its answer or has failed. Report one you couldn't remove, with its id, so a person can.
 - Upload every object a snapshot names, the empty file's `e3b0c442…b855` included, before
   the snapshot itself: [objects first, snapshot last](#the-invariant-objects-first-snapshot-last).
 - Store each object at `objects/<hash>`, holding exactly the bytes that hash to its key.
@@ -1645,12 +1689,13 @@ Lay the rows out in [canonical form](#canonical-form) too, so the file reads as 
     the copy you hold, while every deletion record is [valid](#valid-and-invalid-files). A
     hash a record lists counts only if a HEAD of its key finds it there.
 
-  Never on an older snapshot's word alone, and never by downloading the object to check.
-  Wrong bytes at a key are damage, for a check of the whole repository to find, and so is a
-  wrong length: s3cab doesn't compare the size a listing or a HEAD gives with the file's,
-  since the conditional PUT that would store the object again is refused while the key
-  holds anything. `s3cab verify` reports a wrong length; wrong bytes of the right length
-  only a download finds.
+  Never on an older snapshot's word alone. No download is needed to count it.
+  Whatever the key holds counts as stored, since the conditional PUT that would store the
+  object again is refused while the key holds anything: wrong bytes, a wrong length, or an
+  archive class a plain GET can't read. Each is damage a restore of that file meets. A tool
+  that sees a wrong length or an archive class in what the bucket already told it may report
+  it and exit nonzero; s3cab compares neither, and leaves both to `s3cab verify`, which
+  reports them. Wrong bytes of the right length only a download finds.
 - Store every key in a storage class that a plain GET reads at once. An archive class that
   needs a restore request first makes every download fail. With no endpoint set, s3cab
   stores every key it writes in S3 Glacier Instant Retrieval, locks, `.info` and its own
@@ -1678,6 +1723,11 @@ Lay the rows out in [canonical form](#canonical-form) too, so the file reads as 
   digits and single hyphens between them, and `<name>` is its file name without `.tsv.gz`. Never upload over an
   existing one. One already there with the same bytes is already uploaded, and s3cab
   exits 0; one with different bytes is a conflict, refused.
+- Use a store that answers a no-overwrite PUT (`If-None-Match: *`) to a key that exists
+  with 412. Every no-overwrite rule here rests on it: the same-minute refusal, a set's claim,
+  a lock and a deletion record. A store that ignores the header replaces a snapshot, or
+  another machine's `.info`, without a word. AWS refuses; other S3-compatible stores are
+  untested, and s3cab doesn't check.
 - Claim a new set by creating [`snapshots/<set>.info`](#who-holds-a-set) with a conditional
   PUT, only while `snapshots/<set>/` holds no snapshot, and refuse the name otherwise. Write its
   `OWNER`, `CLAIMED` and `CREATED` lines in UTF-8 with no BOM, each ending in LF, and keep

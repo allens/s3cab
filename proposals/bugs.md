@@ -505,6 +505,11 @@ have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes eve
   listing every file under it and suggesting a rename of those files or an exclude pattern,
   neither of which helps. A folder reached through a link whose real path has no UTF-8 form
   fails on a raw `ENOENT` from `scandir`. Loud, and only a seed, so low. Run in WSL.
+- **A deletion record numbered past 2^53 is read as removed** (spec check of real set 6).
+  `listDeletionRecordFiles` in `src/lib/deletion-record.mjs` turns `<n>` into a `Number` and
+  rebuilds the key from it, so a larger `<n>`, or one from 1e21 up, which prints as `1e+21`,
+  names another key. Its GET misses, the record counts as invalid, and the hashes it lists read
+  as `missing`, exit 1. Only a hand-placed key gets there. Unmeasured.
 
 The list must reach zero before a release to `latest`, at which point this file is deleted
 rather than kept empty. Anything found before Issues open goes back in the list here.
