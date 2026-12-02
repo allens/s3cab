@@ -287,9 +287,9 @@ away.
   isn't a whole number from 1 up, in the ASCII digits `0` to `9` with no leading zero, is
   never judged.
 - A known gap, left open: two machines with one `user@machine`, as a clone and its original
-  have, each judge the other's locks by their own process table, and can remove a live one. macOS and Windows write no `PIDNS`, and every
-  Linux machine's first process table has the same one. Give each machine that shares a
-  bucket a name of its own.
+  have, each judge the other's locks by their own process table, and can remove a live one.
+  macOS and Windows write no `PIDNS`, and every Linux machine's first process table has the
+  same one. Give each machine that shares a bucket a name of its own.
 - Any other leftover is removed by a person who knows the run is dead; in s3cab, `unlock`.
 - Like `.info`, these are rules for tools that follow the spec, not enforcement: anyone
   holding the bucket's write keys can ignore them.

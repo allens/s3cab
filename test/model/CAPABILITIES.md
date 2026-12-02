@@ -60,9 +60,9 @@ Why the fault vocabulary has no 503/500/timeout shapes: the SDK retry relay
 (ADR-0068) lives **below** the s3.mjs seam, so every retryable status is
 absorbed before it could cross it. What code above the seam can observe is
 exactly what the fake injects — a request that failed (shape-independent: the
-only errors branched on by name up there are NoSuchKey/NotFound/
-PreconditionFailed, which the fake throws for real), succeeded twice, or
-returned truncated bytes. Injecting a 503 above the relay would test a code
+only errors branched on up there are NoSuchKey/NotFound/PreconditionFailed by
+name and any 404 by status, which the fake throws for real), succeeded twice,
+or returned truncated bytes. Injecting a 503 above the relay would test a code
 path that cannot occur; testing the relay itself needs real throttling
 (Tier 2's capability below).
 
