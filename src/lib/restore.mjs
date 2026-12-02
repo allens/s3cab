@@ -18,7 +18,7 @@ import {
 } from "./path-match.mjs";
 import { createProgress } from "./progress.mjs";
 import { listRemoteSnapshots, readRemoteSnapshot } from "./remote.mjs";
-import { isObjectNotFound } from "./s3.mjs";
+import { isAnyNotFound } from "./s3.mjs";
 import { shellCommand } from "./style.mjs";
 
 /** @import { Props, Snapshot, SnapshotEntries } from "./snapshot-file.mjs" */
@@ -510,8 +510,8 @@ export async function restoreTargets({
         }
         // This one file's problem, and only that: something that arrived at
         // the destination meanwhile, judged as if it had been there first;
-        // absent content (`isObjectNotFound`, the s3.mjs spelling of "the key
-        // isn't there"), corrupt content (writeFileAtomic's digest check), or a
+        // absent content (`isAnyNotFound`: any 404, the reading checklist's
+        // miss), corrupt content (writeFileAtomic's digest check), or a
         // name this filesystem won't create — which can surface from the
         // directory, the download or a dedup copy — or something on disk in the
         // way. Anything else — a network or credentials failure, a full disk —
@@ -526,7 +526,7 @@ export async function restoreTargets({
                 : "skipped";
         } else if (error instanceof IntegrityError) {
           outcome = "corrupt";
-        } else if (isObjectNotFound(error)) {
+        } else if (isAnyNotFound(error)) {
           outcome = "absent";
         } else if (isRefusedName(error)) {
           outcome = "refused";

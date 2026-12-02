@@ -45,6 +45,7 @@
  *   | "getBytes"
  *   | "getStream"
  *   | "getText"
+ *   | "isAnyNotFound"
  *   | "isObjectNotFound"
  *   | "listObjects"
  *   | "objectSize"
@@ -65,9 +66,10 @@ const notModelled = (method) => () => {
 };
 
 /**
- * The SDK's absent-object error, carrying the 404 `isObjectNotFound` keys on —
- * so the empty store's `getStream`, a test's own absent read, and the default
- * predicate below agree. Mirrors fake-s3.mjs's `noSuchKey`.
+ * The SDK's absent-object error, with the name `isObjectNotFound` keys on and
+ * the 404 `isAnyNotFound` does — so the empty store's `getStream`, a test's own
+ * absent read, and the default predicates below agree. Mirrors fake-s3.mjs's
+ * `noSuchKey`.
  * @param {string} uri
  */
 export const noSuchKey = (uri) =>
@@ -99,10 +101,13 @@ export function s3Seam(overrides = {}) {
     getStream: async (/** @type {string} */ uri) => {
       throw noSuchKey(uri);
     },
-    // The real predicate, spelled once. Status-based like s3.mjs's (unit-tested
-    // in src/lib/s3.test.mjs), so absence round-trips through the same check
+    // The real predicates, copied: s3.mjs's are unit-tested in
+    // src/lib/s3.test.mjs, so absence round-trips through the same checks
     // production uses — including the `getStream` default above.
     isObjectNotFound: (/** @type {unknown} */ error) =>
+      Error.isError(error) &&
+      (error.name === "NoSuchKey" || error.name === "NotFound"),
+    isAnyNotFound: (/** @type {unknown} */ error) =>
       Error.isError(error) &&
       /** @type {Partial<MetadataBearer>} */ (error).$metadata
         ?.httpStatusCode === 404,

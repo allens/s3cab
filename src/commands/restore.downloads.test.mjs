@@ -152,8 +152,8 @@ mock.module("../lib/objects.mjs", {
   },
 });
 // The fetch is faked above at `objects.mjs`, so nothing here reaches the store
-// itself — but restore's degrade branch keys on `isObjectNotFound`'s verdict,
-// and the stencil's default is the real predicate.
+// itself — but restore's degrade branch keys on `isAnyNotFound`'s verdict, and
+// the stencil's default is the real predicate.
 mock.module("../lib/s3.mjs", { exports: s3Seam() });
 mock.module("../lib/deletion-record.mjs", {
   exports: {

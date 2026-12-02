@@ -19,13 +19,21 @@ import { backendHolder } from "./fake-s3.mjs";
 // (mock.module is once-per-process). Requires `--experimental-test-module-mocks`.
 
 /**
- * Local copies of s3.mjs's two error matchers (same semantics), so the mock
+ * Local copies of s3.mjs's three error matchers (same semantics), so the mock
  * doesn't import the real module — which would load the AWS SDK into every
- * Tier 1 run for two one-liners.
+ * Tier 1 run for three one-liners.
  * @param {unknown} error
  * @returns {boolean}
  */
 const isObjectNotFound = (error) =>
+  Error.isError(error) &&
+  (error.name === "NoSuchKey" || error.name === "NotFound");
+
+/**
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+const isAnyNotFound = (error) =>
   Error.isError(error) &&
   /** @type {Partial<MetadataBearer>} */ (error).$metadata?.httpStatusCode ===
     404;
@@ -74,6 +82,7 @@ mock.module("../../../src/lib/s3.mjs", {
     objectSize: (/** @type {string} */ uri) =>
       backendHolder.current.objectSize(uri),
     bucketVersioning: () => backendHolder.current.bucketVersioning(),
+    isAnyNotFound,
     isObjectNotFound,
     isPreconditionFailed,
   },

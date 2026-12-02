@@ -286,9 +286,8 @@ away.
 - A lock whose `OS` or `PIDNS` differs, whose `OS` is absent, or whose `PID` is absent or
   isn't a whole number from 1 up, in the ASCII digits `0` to `9` with no leading zero, is
   never judged.
-- A known gap, left open: two machines with one `user@machine`, such as a cloned machine, or
-  one user name on two machines with one host name, each judge the other's locks by their own
-  process table, and can remove a live one. macOS and Windows write no `PIDNS`, and every
+- A known gap, left open: two machines with one `user@machine`, as a clone and its original
+  have, each judge the other's locks by their own process table, and can remove a live one. macOS and Windows write no `PIDNS`, and every
   Linux machine's first process table has the same one. Give each machine that shares a
   bucket a name of its own.
 - Any other leftover is removed by a person who knows the run is dead; in s3cab, `unlock`.
@@ -836,13 +835,11 @@ case mapping, Final_Sigma included, as JavaScript's `toLowerCase()` does, and ne
 normalized — so a `DIR` row hand-edited into another case still holds its file rows. The
 mapping grows with each Unicode version, so a reader on an older one may leave a character
 cased since as it is, and two readers then disagree about a `DIR` recased in one. s3cab's is
-the Unicode version of the ICU in the Node it runs on. The
-whole path lowercased at once and each segment lowercased alone come out the same: neither
-`\` nor `/` is cased or case-ignorable, so a sigma's context stops at a separator either way.
-s3cab lowercases the whole path. Every
-other path is matched exactly, since a case-sensitive
-filesystem really can hold both `Photos` and `photos`, and so can a Windows directory set to
-be case-sensitive.
+the Unicode version of the ICU in the Node it runs on. The whole path lowercased at once and
+each segment lowercased alone come out the same: neither `\` nor `/` is cased or
+case-ignorable, so a sigma's context stops at a separator either way. s3cab lowercases the
+whole path. Every other path is matched exactly, since a case-sensitive filesystem really
+can hold both `Photos` and `photos`, and so can a Windows directory set to be case-sensitive.
 
 **Every other comparison of two paths is exact**: code point for code point, as strings,
 with no case folding, no normalization and no separator unified. That covers the check that
@@ -857,13 +854,14 @@ collision or as in the way, exit 1, unless its hash was already found missing or
 After an exact prefix, though, any separator of the path's kind counts: `C:\P\a` runs through
 `C:\P\a/c.txt`, and both rows are refused. A POSIX path's only separator is `/`.
 
-**How a `@SET DIR` matches a path**, since a file row under none is refused. Compare **whole path segments, never a string prefix** — `…\trees\edge` must not
-claim `…\trees\edgeX\file.txt`. Decide first whether the `DIR` is a
-[Windows path](#paths), from the row as written, and so what its root is. Then, after the
-root, ignore every separator of the `DIR`'s own kind that it ends with, so `C:\foo\\` is
-`C:\foo\` and `/p//` is `/p/`, while `/` and `C:\` stay as they are. One that ends in none,
-such as a hand-edited `/home/me/Photos`, matches as if it ended in one. Split both the
-directory and the path into segments: a valid path has no empty segment, so a `DIR` with a doubled separator anywhere else after its root
+**How a `@SET DIR` matches a path**, since a file row under none is refused. Compare **whole
+path segments, never a string prefix** — `…\trees\edge` must not claim `…\trees\edgeX\file.txt`.
+Decide first whether the `DIR` is a [Windows path](#paths), from the row as written, and so
+what its root is. Then, after the root, ignore every separator of the `DIR`'s own kind that it
+ends with, so `C:\foo\\` is `C:\foo\` and `/p//` is `/p/`, while `/` and `C:\` stay as they
+are. One that ends in none, such as a hand-edited `/home/me/Photos`, matches as if it ended in
+one. Split both the directory and the path into segments: a valid path has no empty segment,
+so a `DIR` with a doubled separator anywhere else after its root
 matches nothing, and every path under it is refused. Nor does a `DIR` that isn't an absolute
 path match anything, nor a share `DIR` with no server or no share name (`\\`, `\\server\`),
 and one holding a NUL holds no valid file row, since none may hold one. A `DIR` that is `/`,
@@ -1189,7 +1187,8 @@ For a restorer, or anything else that reads the files.
   - a 403, which S3 also answers for a missing key when the caller may not list the
     bucket, and the records can't tell that from a permissions fault;
   - a request that still fails after its retries;
-  - any failure listing the deletion records, and any but a miss reading one.
+  - any failure listing the deletion records, and any reading one but a 404 `NoSuchKey` or
+    `NotFound`, from a record removed since the listing.
 - Retry a request before giving up on a dropped connection or a 5xx, which is also how S3
   throttles (`503 SlowDown`): neither says anything about the file. Each wait is random,
   under a ceiling that doubles every time. s3cab retries:

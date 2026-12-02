@@ -498,11 +498,15 @@ have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes eve
   listing every file under it and suggesting a rename of those files or an exclude pattern,
   neither of which helps. A folder reached through a link whose real path has no UTF-8 form
   fails on a raw `ENOENT` from `scandir`. Loud, and only a seed, so low. Run in WSL.
-- **A deletion record numbered past 2^53 is read as removed** (spec check of real set 6).
-  `listDeletionRecordFiles` in `src/lib/deletion-record.mjs` turns `<n>` into a `Number` and
-  rebuilds the key from it, so a larger `<n>`, or one from 1e21 up, which prints as `1e+21`,
-  names another key. Its GET misses, the record counts as invalid, and the hashes it lists read
-  as `missing`, exit 1. Only a hand-placed key gets there. Unmeasured.
+- **A deletion record numbered past 2^53 is misread, and misnumbers the next one.**
+  `listDeletionRecordFiles` and `writeDeletionRecord` in `src/lib/deletion-record.mjs` carry
+  `<n>` as a `Number`. Reading, a larger `<n>`, or one from 1e21 up, which prints as `1e+21`,
+  rebuilds as another key: its GET misses, the record counts as invalid, and the hashes it
+  lists read as `missing`, exit 1. Writing is worse. Next to a record at exactly 2^53, `i++`
+  never passes 2^53, whose PUT is refused, so `s3cab delete` sends PUTs forever. Next to one
+  from 1e21 up, the new record lands at `objects.deleted-1e+21.tsv`, which no reader lists, and
+  the objects it records are deleted with nothing to explain them: restore and verify report
+  them as damage. Only a hand-placed key gets there. Unmeasured.
 
 The list must reach zero before a release to `latest`, at which point this file is deleted
 rather than kept empty. Anything found before Issues open goes back in the list here.

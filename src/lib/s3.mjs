@@ -917,17 +917,34 @@ export async function putFile(path, uri, options = {}) {
 }
 
 /**
- * Whether an S3 error means the object isn't there: any 404, `NoSuchBucket`
- * included, as guide/format.md's reading checklist says. Matched on the status,
- * not the `name`: a 404 whose body the SDK's XML parser refuses, such as a proxy's
- * HTML page, comes back as a bare `Error` with only `$metadata` to go on. The
- * single spelling of "missing object" for this SDK boundary, so callers
- * (`putFile`'s preflight, `getText`, remote.mjs's referenced scan) don't each
- * repeat it.
+ * Whether an S3 error means the object isn't there. A GET on a missing key
+ * returns `NoSuchKey`; a HEAD (and some S3-compatible providers) surface a 404 as
+ * `NotFound` — both mean absent. The single spelling of "missing object" for this
+ * SDK boundary, so callers (`putFile`'s preflight, `getText`, remote.mjs's
+ * referenced scan) don't each repeat the SDK's names. Matched by `name`, like the
+ * other s3.mjs guards (see error.mjs's header).
  * @param {unknown} error
  * @returns {boolean}
  */
 export function isObjectNotFound(error) {
+  return (
+    Error.isError(error) &&
+    (error.name === "NoSuchKey" || error.name === "NotFound")
+  );
+}
+
+/**
+ * Whether an S3 error is any 404, whatever its body: a restore's miss, as
+ * guide/format.md's reading checklist defines it. Matched on the status, since
+ * a 404 whose body the SDK's XML parser refuses, such as nginx's page, comes
+ * back as a bare `Error` with only `$metadata` to go on. Not for
+ * {@link isObjectNotFound}'s callers: a 404 `NoSuchBucket` read as "no `.info`"
+ * deletes this machine's claim, and a proxy's 404 read as a vanished snapshot
+ * gets that snapshot's objects deleted.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+export function isAnyNotFound(error) {
   return (
     Error.isError(error) &&
     /** @type {Partial<MetadataBearer>} */ (error).$metadata?.httpStatusCode ===
