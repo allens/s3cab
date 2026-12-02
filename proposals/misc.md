@@ -102,12 +102,31 @@ seed of a future "platform / release" epic).
   written with the code in view. Language open (JavaScript or Python). Split out of the
   clean-room backup (ADR-0096), whose first run on the full spec came out far past a
   half-hour read.
-- **Revisit AWS's credential daemon (credsd) when it leaves preview.**
-  [Announced 2026-12](https://aws.amazon.com/about-aws/whats-new/2026/12/aws-credential-daemon/):
-  it seals keys, sign-in sessions and Roles Anywhere private keys under a hardware-backed key
-  and serves them through `credential_process`, so s3cab already works with it via `--profile`.
-  It is a preview with no format or API promise, for macOS (Apple silicon) and Linux only;
-  Windows is planned for 2027. Then: name it beside `op`/`pass`/`security`/`secret-tool` in
-  [guide/aws.md](../guide/aws.md)'s *Keeping the secret out of plaintext*, and as a sealed home
-  for the Roles Anywhere key, which s3cab's own mode keeps as a plaintext `client.key`. Check
-  first: the exact profile line, and whether it will hold a non-AWS key pair (R2, B2).
+- **Retire the Roles Anywhere mode in favour of a profile backed by AWS's credential daemon
+  (credsd). Until then, build nothing more on Roles Anywhere.**
+  [credsd](https://github.com/aws/credential-daemon) seals access keys, sign-in sessions and
+  Roles Anywhere private keys where the user's own processes cannot read them, and serves
+  short-lived credentials through `credential_process`, so s3cab already works with it via
+  `--profile` with no code of ours. The mode was built to avoid a stored long-lived key, and
+  its own `client.key` is one: a ten-year key in a plaintext file.
+  - **Goes:** the signer and certificate generator
+    ([src/lib/roles-anywhere.mjs](../src/lib/roles-anywhere.mjs)),
+    [src/lib/stack-arns.mjs](../src/lib/stack-arns.mjs), the identity template,
+    `--roles-anywhere` on `aws`, `provider` and `setup`, the Roles Anywhere branch and its two
+    error cases in [src/lib/auth.mjs](../src/lib/auth.mjs), and the two dependencies only it
+    uses (`@smithy/signature-v4`, `@aws-sdk/client-cloudformation`).
+    ADR-[0057](../docs/adr/0057-roles-anywhere-credential-mode.md) and
+    [0058](../docs/adr/0058-roles-anywhere-cert-generation.md) get superseded.
+  - **Replaces it:** a recipe in [guide/aws.md](../guide/aws.md)'s *Keeping the secret out of
+    plaintext*, beside `op`/`pass`/`security`/`secret-tool`. s3cab never writes
+    `~/.aws/config`, so the user adds the profile line by hand.
+  - **Trigger:** credsd runs on Windows with a daemon that is not the user's own account. Today
+    it is a preview with no format or API promise, for macOS (Apple silicon) and Linux only.
+    Windows is on its roadmap for 2027, with a DPAPI key store that any process running as the
+    daemon's account can read, and the install shape undecided.
+  - **Not waiting:** `aws_signing_helper` behind a `credential_process` profile, which ADR-0057
+    rejected, does the same exchange on Windows today.
+  - **Check first:** import the Roles Anywhere test identity under WSL
+    (`creds bootstrap aws-roles-anywhere` takes the PEM certificate, the PEM key and the three
+    ARNs) and run a backup through the profile; and whether credsd will hold a non-AWS key
+    pair (R2, B2).
