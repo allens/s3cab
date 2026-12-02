@@ -30,6 +30,8 @@
 // A method a test never calls needs no mention either way: the default keeps
 // the module linking, and never runs.
 
+/** @import { MetadataBearer } from "@aws-sdk/types" */
+
 /**
  * The seam's surface: exactly the `s3.mjs` exports production code imports,
  * derived from the real module so a default whose signature drifts from
@@ -63,14 +65,15 @@ const notModelled = (method) => () => {
 };
 
 /**
- * The SDK's absent-object error, spelled as `isObjectNotFound` recognizes it —
- * so the empty store's `getStream` and the default predicate below agree.
- * Mirrors fake-s3.mjs's `noSuchKey`.
+ * The SDK's absent-object error, carrying the 404 `isObjectNotFound` keys on —
+ * so the empty store's `getStream`, a test's own absent read, and the default
+ * predicate below agree. Mirrors fake-s3.mjs's `noSuchKey`.
  * @param {string} uri
  */
-const noSuchKey = (uri) =>
+export const noSuchKey = (uri) =>
   Object.assign(new Error(`The specified key does not exist: ${uri}`), {
     name: "NoSuchKey",
+    $metadata: { httpStatusCode: 404 },
   });
 
 /**
@@ -96,12 +99,13 @@ export function s3Seam(overrides = {}) {
     getStream: async (/** @type {string} */ uri) => {
       throw noSuchKey(uri);
     },
-    // The real predicate, spelled once. Name-based like s3.mjs's (unit-tested
+    // The real predicate, spelled once. Status-based like s3.mjs's (unit-tested
     // in src/lib/s3.test.mjs), so absence round-trips through the same check
     // production uses — including the `getStream` default above.
     isObjectNotFound: (/** @type {unknown} */ error) =>
       Error.isError(error) &&
-      (error.name === "NoSuchKey" || error.name === "NotFound"),
+      /** @type {Partial<MetadataBearer>} */ (error).$metadata
+        ?.httpStatusCode === 404,
     // Writes, and the one pure export: unmodelled until a test says otherwise.
     putFile: notModelled("putFile"),
     putText: notModelled("putText"),

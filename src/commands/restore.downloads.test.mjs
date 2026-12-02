@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import { fsPassthrough } from "../../test/helpers/fs-passthrough.mjs";
-import { s3Seam } from "../../test/helpers/s3-seam.mjs";
+import { noSuchKey, s3Seam } from "../../test/helpers/s3-seam.mjs";
 import { tempPathFor, writeFileAtomic } from "../lib/atomic-file.mjs";
 import { IntegrityError } from "../lib/error.mjs";
 
@@ -153,7 +153,7 @@ mock.module("../lib/objects.mjs", {
 });
 // The fetch is faked above at `objects.mjs`, so nothing here reaches the store
 // itself — but restore's degrade branch keys on `isObjectNotFound`'s verdict,
-// and the stencil's default is the real name-based predicate.
+// and the stencil's default is the real predicate.
 mock.module("../lib/s3.mjs", { exports: s3Seam() });
 mock.module("../lib/deletion-record.mjs", {
   exports: {
@@ -916,7 +916,7 @@ describe("restore beside a file spelled like one it wrote, on a disk that keeps 
 
 describe("restore with an object missing from the bucket", () => {
   it("skips the file, restores the rest, and reports every missing path", async () => {
-    failures.set("bbb", named("NoSuchKey"));
+    failures.set("bbb", noSuchKey("bbb"));
 
     const result = await restore([], { all: true, set: "photos", output });
 
@@ -928,7 +928,7 @@ describe("restore with an object missing from the bucket", () => {
   });
 
   it("exits 1 so a failed restore can't look like a clean one", async () => {
-    failures.set("bbb", named("NoSuchKey"));
+    failures.set("bbb", noSuchKey("bbb"));
     await restore([], { all: true, set: "photos", output });
     assert.equal(process.exitCode, 1);
   });
@@ -937,7 +937,7 @@ describe("restore with an object missing from the bucket", () => {
     // `gone-copy.txt` shares `gone.txt`'s content, which the bucket has already
     // said it doesn't hold: asking again would only cost a request for the same
     // answer, so it is recorded as the same casualty.
-    failures.set("bbb", named("NoSuchKey"));
+    failures.set("bbb", noSuchKey("bbb"));
     await restore([], { all: true, set: "photos", output });
     assert.deepEqual(fetched, ["aaa", "bbb", "ccc"]);
   });
@@ -950,7 +950,7 @@ describe("restore with an object missing from the bucket", () => {
       ]),
       dirs: ["/data"],
     };
-    failures.set("bbb", named("NoSuchKey"));
+    failures.set("bbb", noSuchKey("bbb"));
 
     const result = await restore([], { all: true, set: "photos", output });
 
@@ -964,15 +964,21 @@ describe("restore with an object missing from the bucket", () => {
       dirs: ["/data"],
     };
     mkdirSync(join(output, "data", "before"), { recursive: true });
-    failures.set("bbb", named("NoSuchKey"));
+    failures.set("bbb", noSuchKey("bbb"));
 
     await restore([], { all: true, set: "photos", output });
 
     assert.deepEqual(readdirSync(join(output, "data", "before")), []);
   });
 
-  it("treats a provider's HEAD-style NotFound as missing too", async () => {
-    failures.set("ccc", named("NotFound"));
+  it("treats a 404 with no S3 name as missing too", async () => {
+    // What the SDK throws for a 404 page its XML parser refuses.
+    failures.set(
+      "ccc",
+      Object.assign(new Error("Unexpected close tag"), {
+        $metadata: { httpStatusCode: 404 },
+      }),
+    );
     const result = await restore([], { all: true, set: "photos", output });
     assert.deepEqual(result.missing, [dest("last.txt")]);
   });
@@ -1326,7 +1332,7 @@ describe("restore with a local failure that isn't about one name", () => {
 
 describe("restore with deliberately deleted content (ADR-0064)", () => {
   it("reports a recorded absence as deleted-with-date, not missing, and exits 0", async () => {
-    failures.set("bbb", named("NoSuchKey"));
+    failures.set("bbb", noSuchKey("bbb"));
     deletionRecords.set("bbb", { deletedOn: "2026-07-19T14:22:41.000Z" });
 
     const result = await restore([], { all: true, set: "photos", output });
@@ -1345,8 +1351,8 @@ describe("restore with deliberately deleted content (ADR-0064)", () => {
   });
 
   it("fetches the records once, however many objects are absent", async () => {
-    failures.set("bbb", named("NoSuchKey"));
-    failures.set("ccc", named("NoSuchKey"));
+    failures.set("bbb", noSuchKey("bbb"));
+    failures.set("ccc", noSuchKey("ccc"));
     deletionRecords.set("bbb", { deletedOn: "2026-07-19T14:22:41.000Z" });
 
     await restore([], { all: true, set: "photos", output });
@@ -1355,8 +1361,8 @@ describe("restore with deliberately deleted content (ADR-0064)", () => {
   });
 
   it("an unrecorded absence beside a recorded one still exits 1", async () => {
-    failures.set("bbb", named("NoSuchKey")); // recorded
-    failures.set("ccc", named("NoSuchKey")); // unexplained
+    failures.set("bbb", noSuchKey("bbb")); // recorded
+    failures.set("ccc", noSuchKey("ccc")); // unexplained
     deletionRecords.set("bbb", { deletedOn: "2026-07-19T14:22:41.000Z" });
 
     const result = await restore([], { all: true, set: "photos", output });
@@ -1372,7 +1378,7 @@ describe("restore with deliberately deleted content (ADR-0064)", () => {
   it("a record older than the snapshot's START doesn't explain its miss", async () => {
     // The object was in the bucket when this snapshot was uploaded, so an
     // earlier deletion of the same content isn't why it's gone now.
-    failures.set("bbb", named("NoSuchKey"));
+    failures.set("bbb", noSuchKey("bbb"));
     deletionRecords.set("bbb", { deletedOn: "2026-07-18T09:00:00.000Z" });
 
     const result = await restore([], { all: true, set: "photos", output });
@@ -1607,7 +1613,7 @@ describe("restore when something on disk is in the way", () => {
     afterFetch = (label) => {
       if (label === "bbb") {
         writeFileSync(dest("gone.txt"), "changed");
-        failures.set("bbb", named("NoSuchKey"));
+        failures.set("bbb", noSuchKey("bbb"));
       }
     };
 

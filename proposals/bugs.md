@@ -431,13 +431,6 @@ have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes eve
   padding only when it ends inside the chunk the stream ended in; otherwise a raw `ABORT_ERR`,
   `ERR_STREAM_PREMATURE_CLOSE` or `ECONNRESET`. Loud, and padded snapshots come only from a block
   or tape copy of a bucket.
-- **A restore tells a 404 with no S3 code apart by whether the SDK can parse its body** (spec
-  check of real set 5). `isObjectNotFound` in `src/lib/s3.mjs` takes the SDK's `NotFound`,
-  which it gives a body its XML parser accepts, an empty one included, so that 404 is a miss,
-  checked against the deletion records; plain text, or nginx's 404 page with its `<hr>` left
-  open, comes back as a bare `Error` and stops the whole restore. The body's syntax decides, not a
-  rule. Loud either way, since a miss no record explains is damage, exit 1. Measured against a
-  local server; no provider seen sending one.
 - **s3cab and its S3 library can disagree about whether an endpoint is set** (review of
   [#525](https://github.com/allens/s3cab/pull/525)). `customEndpoint` in `src/lib/env.mjs`
   reads `AWS_ENDPOINT_URL_S3 ?? AWS_ENDPOINT_URL`, so an empty `AWS_ENDPOINT_URL_S3` hides a

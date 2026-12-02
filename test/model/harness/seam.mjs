@@ -1,6 +1,7 @@
 import { mock } from "node:test";
 import * as format from "../../../src/lib/format.mjs";
 
+/** @import { MetadataBearer } from "@aws-sdk/types" */
 /** @import { FakeS3 } from "./fake-s3.mjs" */
 import { clockHolder } from "./clock.mjs";
 import { backendHolder } from "./fake-s3.mjs";
@@ -18,15 +19,16 @@ import { backendHolder } from "./fake-s3.mjs";
 // (mock.module is once-per-process). Requires `--experimental-test-module-mocks`.
 
 /**
- * Local copies of s3.mjs's two error matchers (same `name`-keyed semantics),
- * so the mock doesn't import the real module — which would load the AWS SDK
- * into every Tier 1 run for two one-liners.
+ * Local copies of s3.mjs's two error matchers (same semantics), so the mock
+ * doesn't import the real module — which would load the AWS SDK into every
+ * Tier 1 run for two one-liners.
  * @param {unknown} error
  * @returns {boolean}
  */
 const isObjectNotFound = (error) =>
   Error.isError(error) &&
-  (error.name === "NoSuchKey" || error.name === "NotFound");
+  /** @type {Partial<MetadataBearer>} */ (error).$metadata?.httpStatusCode ===
+    404;
 
 /**
  * @param {unknown} error

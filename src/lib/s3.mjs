@@ -39,6 +39,7 @@ import { isRolesAnywhereMode } from "./roles-anywhere.mjs";
 import { isInteractive } from "./style.mjs";
 
 /** @import { S3ClientConfig, _Object, PutObjectCommandInput } from "@aws-sdk/client-s3" */
+/** @import { MetadataBearer } from "@aws-sdk/types" */
 
 /**
  * One file's transfer, as it stands right now: which file, how many of its bytes
@@ -916,19 +917,21 @@ export async function putFile(path, uri, options = {}) {
 }
 
 /**
- * Whether an S3 error means the object isn't there. A GET on a missing key
- * returns `NoSuchKey`; a HEAD (and some S3-compatible providers) surface a 404 as
- * `NotFound` — both mean absent. The single spelling of "missing object" for this
- * SDK boundary, so callers (`putFile`'s preflight, `getText`, remote.mjs's
- * referenced scan) don't each repeat the SDK's names. Matched by `name`, like the
- * other s3.mjs guards (see error.mjs's header).
+ * Whether an S3 error means the object isn't there: any 404, `NoSuchBucket`
+ * included, as guide/format.md's reading checklist says. Matched on the status,
+ * not the `name`: a 404 whose body the SDK's XML parser refuses, such as a proxy's
+ * HTML page, comes back as a bare `Error` with only `$metadata` to go on. The
+ * single spelling of "missing object" for this SDK boundary, so callers
+ * (`putFile`'s preflight, `getText`, remote.mjs's referenced scan) don't each
+ * repeat it.
  * @param {unknown} error
  * @returns {boolean}
  */
 export function isObjectNotFound(error) {
   return (
     Error.isError(error) &&
-    (error.name === "NoSuchKey" || error.name === "NotFound")
+    /** @type {Partial<MetadataBearer>} */ (error).$metadata?.httpStatusCode ===
+      404
   );
 }
 

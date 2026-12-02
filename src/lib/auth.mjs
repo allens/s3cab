@@ -317,7 +317,7 @@ export const expiredCredentialsError = (cause, ctx = {}) => {
  * `ExpiredTokenException`, and a token the SDK couldn't refresh in time as
  * `TokenRefreshRequired` — all three share the one remedy (`aws sso login` /
  * request a fresh set), so they share this predicate. Matched on `error.name`,
- * as the s3.mjs NotFound/NoSuchKey/PreconditionFailed guards are.
+ * as s3.mjs's `PreconditionFailed` guard is.
  * @param {unknown} error
  */
 export const isExpiredCredentials = (error) =>

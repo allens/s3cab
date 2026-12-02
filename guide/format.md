@@ -1176,15 +1176,13 @@ For a restorer, or anything else that reads the files.
   record lists, in a row dated after the snapshot's `START`, the last `START` if that row
   repeats, was [deliberately deleted](#the-deletion-record); any other miss is damage, and so
   is a download that doesn't hash to its key. s3cab fetches neither again for a later row
-  naming that hash; a tool that does only spends a request. A miss is a 404 whose S3 error
-  code is `NoSuchKey`, or `NotFound`, which some providers send. A HEAD's 404 has no body, so
-  no code, and libraries name it themselves: `NotFound` in the AWS JavaScript SDK, `'404'` in
-  botocore. s3cab fetches with GET, and counts a GET's 404 with no code as a miss too when
-  the SDK's XML parser accepts its body, as it does an empty one, since it names that
-  `NotFound` as well. A body the parser refuses stops the restore: plain text, or nginx's
-  404 page, which leaves its `<hr>` open. It stops the whole restore on any other failure,
-  whatever its status, a 400 included, such as:
-  - a 404 `NoSuchBucket`, which says nothing about the file;
+  naming that hash; a tool that does only spends a request. A miss is any 404, whatever its
+  body says: S3's `NoSuchKey`, `NotFound` from some providers, `NoSuchBucket`, nothing at
+  all, as in a HEAD's answer, or a page that isn't S3's, such as a proxy's. Test the status,
+  not a name: libraries name a 404 with no code themselves, `NotFound` in the AWS JavaScript
+  SDK and `'404'` in botocore, and the AWS JavaScript SDK calls one whose body its XML parser
+  refuses, such as nginx's 404 page, a plain `Error`. s3cab stops the whole restore on any
+  other failure, whatever its status, a 400 included, such as:
   - a 301 where an endpoint is set. With none, s3cab starts in `AWS_REGION`, else
     `AWS_DEFAULT_REGION`, else us-east-1, and its S3 library follows a 301 to the region the
     bucket is in, so a tool that starts in another region than the bucket's must too;
