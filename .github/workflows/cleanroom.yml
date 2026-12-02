@@ -268,7 +268,7 @@ jobs:
           # Git Bash's cp skips a name it can't make (past 255 bytes in UTF-8, or one of a case
           # pair from a case-sensitive folder, both in the session's scratch), names it, and
           # exits 1: so no copy stops the step, and the most precious go first.
-          keep() { cp -R "$@" "$RUNNER_TEMP/keep/" || echo "::warning::gather: not all of $* was kept, cp names what it skipped"; }
+          keep() { cp -R "$@" "$RUNNER_TEMP/keep/" || echo "::warning::gather: cp couldn't copy all of $*, its errors say what"; }
           keep ~/.claude/projects/*/"$SESSION_ID.jsonl" "$SANDBOX"/session*.log
           # Git Bash's cp would copy what a link points at, in or out of the clean room, into
           # the public artifact, so a find that fails does stop the step. Not
