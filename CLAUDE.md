@@ -232,8 +232,8 @@ ADRs [0021](docs/adr/0021-lf-line-endings-prettier-code-only.md),
 - **Shape our own errors by the taxonomy in [src/lib/error.mjs](src/lib/error.mjs)'s header**
   (*shape*; ADR-0030 is *wording*). Caught by type to branch behaviour → an Error subclass, else a
   plain `Error`; message heavy, actionable or reused → a named factory (`noCredentialsError`),
-  else inline `throw new Error`. Foreign SDK/Node errors match on `code`/`name`. A subclass nobody
-  catches by type is unused identity.
+  else inline `throw new Error`. Foreign SDK/Node errors match as that header says. A subclass
+  nobody catches by type is unused identity.
 - **A command whose result already _is_ its final output text returns that string and points
   `render` at the shared `renderText` passthrough** — don't invent structured data or a bespoke
   renderer for inherently prose output. The identity renderer is the honest degenerate case of the

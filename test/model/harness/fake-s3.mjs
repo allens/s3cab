@@ -58,11 +58,15 @@ const networkError = () =>
 const noSuchKey = (key) =>
   Object.assign(new Error(`The specified key does not exist: ${key}`), {
     name: "NoSuchKey",
+    $metadata: { httpStatusCode: 404 },
   });
 
 /** @param {string} key */
 const notFound = (key) =>
-  Object.assign(new Error(`Not Found: ${key}`), { name: "NotFound" });
+  Object.assign(new Error(`Not Found: ${key}`), {
+    name: "NotFound",
+    $metadata: { httpStatusCode: 404 },
+  });
 
 /**
  * Parse `s3://bucket/key` — the same split s3.mjs performs on its way through.

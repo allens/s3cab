@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { describe, it, mock } from "node:test";
 import { gzipSync } from "node:zlib";
-import { s3Seam } from "../../test/helpers/s3-seam.mjs";
+import { noSuchKey, s3Seam } from "../../test/helpers/s3-seam.mjs";
 import { HEADING } from "./snapshot-file.mjs";
 
 /** @import { _Object } from "@aws-sdk/client-s3" */
@@ -39,7 +39,7 @@ let onGetStream = vanished;
 
 /** @param {string} uri @returns {Promise<never>} */
 async function vanished(uri) {
-  throw Object.assign(new Error(uri), { name: "NoSuchKey" });
+  throw noSuchKey(uri);
 }
 
 mock.module("./s3.mjs", {

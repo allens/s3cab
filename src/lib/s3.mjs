@@ -39,6 +39,7 @@ import { isRolesAnywhereMode } from "./roles-anywhere.mjs";
 import { isInteractive } from "./style.mjs";
 
 /** @import { S3ClientConfig, _Object, PutObjectCommandInput } from "@aws-sdk/client-s3" */
+/** @import { MetadataBearer } from "@aws-sdk/types" */
 
 /**
  * One file's transfer, as it stands right now: which file, how many of its bytes
@@ -929,6 +930,25 @@ export function isObjectNotFound(error) {
   return (
     Error.isError(error) &&
     (error.name === "NoSuchKey" || error.name === "NotFound")
+  );
+}
+
+/**
+ * Whether an S3 error is any 404, whatever its body: a restore's miss, as
+ * guide/format.md's reading checklist defines it. Matched on the status, since
+ * a 404 whose body the SDK's XML parser refuses, such as nginx's page, comes
+ * back as a bare `Error` with only `$metadata` to go on. Not for
+ * {@link isObjectNotFound}'s callers: a 404 `NoSuchBucket` read as "no `.info`"
+ * deletes this machine's claim, and a proxy's 404 read as a vanished snapshot
+ * gets that snapshot's objects deleted.
+ * @param {unknown} error
+ * @returns {boolean}
+ */
+export function isAnyNotFound(error) {
+  return (
+    Error.isError(error) &&
+    /** @type {Partial<MetadataBearer>} */ (error).$metadata?.httpStatusCode ===
+      404
   );
 }
 

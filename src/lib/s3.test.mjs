@@ -8,13 +8,19 @@ import { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { after, afterEach, before, beforeEach, describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import {
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from "@aws-sdk/client-s3";
 import {
   authNotice,
   bucketPolicy,
   bucketVersioning,
   clientConfig,
   formatUploadProgress,
+  getText,
+  isAnyNotFound,
   isNetworkError,
   isObjectNotFound,
   isPreconditionFailed,
@@ -1105,6 +1111,16 @@ describe("AWS upload request shaping (no custom endpoint)", () => {
   });
 });
 
+/** The XML S3 answers an error with. */
+const errorXml = (/** @type {string} */ code) =>
+  `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${code}</Message></Error>`;
+
+/** nginx's own 404 page, whose `<hr>` is never closed. */
+const NGINX_404 =
+  "<html>\r\n<head><title>404 Not Found</title></head>\r\n<body>\r\n" +
+  "<center><h1>404 Not Found</h1></center>\r\n<hr><center>nginx</center>\r\n" +
+  "</body>\r\n</html>\r\n";
+
 describe("isObjectNotFound", () => {
   it("recognizes a GET NoSuchKey and a HEAD/provider NotFound", () => {
     assert.equal(
@@ -1127,6 +1143,116 @@ describe("isObjectNotFound", () => {
     assert.equal(isObjectNotFound(new Error("plain")), false);
     assert.equal(isObjectNotFound("NoSuchKey"), false);
     assert.equal(isObjectNotFound(undefined), false);
+  });
+
+  it("is false for a 404 that isn't a missing key", () => {
+    // The 404s only a restore's fetch counts as a miss (`isAnyNotFound`).
+    const status = { $metadata: { httpStatusCode: 404 } };
+    assert.equal(
+      isObjectNotFound(
+        Object.assign(new Error("gone"), { name: "NoSuchBucket", ...status }),
+      ),
+      false,
+    );
+    assert.equal(
+      isObjectNotFound(
+        Object.assign(new Error("Unexpected close tag"), status),
+      ),
+      false,
+    );
+  });
+});
+
+// Against the real SDK's errors, since what it throws for a 404 depends on
+// whether its XML parser accepts the body.
+describe("isAnyNotFound", () => {
+  /** @type {Server} */
+  let server;
+  /** What the server answers every request with. */
+  let answer = { status: 404, type: "application/xml", body: "" };
+
+  before(async () => {
+    server = createServer((request, response) => {
+      request.resume();
+      response.writeHead(answer.status, { "content-type": answer.type });
+      response.end(answer.body);
+    });
+    await new Promise((resolve) =>
+      server.listen(0, "127.0.0.1", () => resolve(undefined)),
+    );
+  });
+
+  after(async () => {
+    await new Promise((resolve) => server.close(() => resolve(undefined)));
+  });
+
+  /** What the SDK throws for a GET the server answers with `answer`. */
+  const thrownByGet = async () => {
+    const { port } = /** @type {AddressInfo} */ (server.address());
+    const client = new S3Client({
+      ...clientConfig(),
+      endpoint: `http://127.0.0.1:${port}`,
+      forcePathStyle: true,
+      credentials: { accessKeyId: "test", secretAccessKey: "test" },
+      maxAttempts: 1,
+    });
+    try {
+      await client.send(new GetObjectCommand({ Bucket: "bucket", Key: "key" }));
+    } catch (error) {
+      return error;
+    } finally {
+      client.destroy();
+    }
+    return assert.fail("the GET succeeded");
+  };
+
+  for (const { what, type, body } of [
+    {
+      what: "S3's NoSuchKey",
+      type: "application/xml",
+      body: errorXml("NoSuchKey"),
+    },
+    {
+      what: "NoSuchBucket",
+      type: "application/xml",
+      body: errorXml("NoSuchBucket"),
+    },
+    { what: "no body", type: "application/xml", body: "" },
+    { what: "plain text", type: "text/plain", body: "Not Found" },
+    { what: "nginx's 404 page", type: "text/html", body: NGINX_404 },
+  ]) {
+    it(`is true for a 404 with ${what}`, async () => {
+      answer = { status: 404, type, body };
+      assert.equal(isAnyNotFound(await thrownByGet()), true);
+    });
+  }
+
+  it("gives a 404 its XML parser refuses no S3 name", async () => {
+    // Why the status, not the name, is the test (guide/format.md says so too).
+    answer = { status: 404, type: "text/html", body: NGINX_404 };
+    const error = await thrownByGet();
+    assert.equal(/** @type {Error} */ (error).name, "Error");
+  });
+
+  it("is false for a refusal that isn't a 404", async () => {
+    answer = {
+      status: 403,
+      type: "application/xml",
+      body: errorXml("AccessDenied"),
+    };
+    assert.equal(isAnyNotFound(await thrownByGet()), false);
+  });
+
+  it("is false for an error with no status, or what isn't an Error", () => {
+    // A dropped connection aborts a restore; it says nothing about the file.
+    assert.equal(
+      isAnyNotFound(
+        Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }),
+      ),
+      false,
+    );
+    assert.equal(isAnyNotFound("NoSuchKey"), false);
+    assert.equal(isAnyNotFound(undefined), false);
   });
 });
 
@@ -1229,7 +1355,7 @@ const AWS_VARS = [
   "AWS_REGION",
 ];
 
-describe("putFile / putText / bucketVersioning (fake S3 on loopback)", () => {
+describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)", () => {
   /** @type {Server} */
   let server;
   /** @type {string[]} The requests the fake S3 received, in order — normalized to
@@ -1252,6 +1378,8 @@ describe("putFile / putText / bucketVersioning (fake S3 on loopback)", () => {
   let deleteStatus;
   /** @type {{ status: number, body: string }} The answer to GetBucketVersioning. */
   let versioningAnswer;
+  /** The answer to GetObject. */
+  let getAnswer = { status: 404, type: "application/xml", body: "" };
   /** @type {string} */
   let dir;
   /** @type {string} */
@@ -1264,10 +1392,6 @@ describe("putFile / putText / bucketVersioning (fake S3 on loopback)", () => {
   let unicodeFile;
   /** @type {Record<string, string | undefined>} */
   let savedEnv;
-
-  /** The XML S3 answers PreconditionFailed / AccessDenied / multipart calls with. */
-  const errorXml = (/** @type {string} */ code) =>
-    `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${code}</Message></Error>`;
 
   /**
    * Collect what the rest of the test writes to stderr, instead of printing it.
@@ -1310,6 +1434,13 @@ describe("putFile / putText / bucketVersioning (fake S3 on loopback)", () => {
           "content-type": "application/xml",
         });
         response.end(versioningAnswer.body);
+        return;
+      }
+      if (request.method === "GET") {
+        response.writeHead(getAnswer.status, {
+          "content-type": getAnswer.type,
+        });
+        response.end(getAnswer.body);
         return;
       }
       const partNumber = params.get("partNumber");
@@ -1440,6 +1571,11 @@ describe("putFile / putText / bucketVersioning (fake S3 on loopback)", () => {
     completeStatus = 200;
     failPartNumber = 0;
     deleteStatus = 204;
+    getAnswer = {
+      status: 404,
+      type: "application/xml",
+      body: errorXml("NoSuchKey"),
+    };
   });
 
   afterEach(() => {
@@ -1451,6 +1587,27 @@ describe("putFile / putText / bucketVersioning (fake S3 on loopback)", () => {
       }
     }
   });
+
+  it("getText reads a GET's NoSuchKey as no object", async () => {
+    assert.equal(await getText("s3://bucket/key"), undefined);
+  });
+
+  // Not "no object": `assertHeld` would read a missing bucket as a set with no
+  // `.info` and delete this machine's claim, and the snapshot scan a proxy's
+  // page as a vanished snapshot whose objects `cleanup` may delete.
+  for (const { what, type, body } of [
+    {
+      what: "NoSuchBucket",
+      type: "application/xml",
+      body: errorXml("NoSuchBucket"),
+    },
+    { what: "nginx's 404 page", type: "text/html", body: NGINX_404 },
+  ]) {
+    it(`getText throws on a GET's 404 with ${what}`, async () => {
+      getAnswer = { status: 404, type, body };
+      await assert.rejects(getText("s3://bucket/key"));
+    });
+  }
 
   it("skips the upload when the object exists but carries no custom metadata", async () => {
     headStatus = 200;

@@ -20,8 +20,11 @@
 //
 // Foreign errors we can't subclass (Node's `ERR_PARSE_ARGS_UNKNOWN_OPTION`, the
 // AWS SDK's `ExpiredToken` / `NotFound`) sit outside this — match them by
-// `code` / `name`, as `isUsageError` and the s3.mjs guards do. The *wording* of
-// user-facing messages is ADR-0030; this is only about their *shape*.
+// `code` / `name`, as `isUsageError` and the s3.mjs guards do, or by HTTP status
+// where a name can't be relied on: `isAnyNotFound` (any 404, whatever its body,
+// since one the SDK's parser refuses has no name) and `isRefusedWithoutReason`
+// (a 403 with no body). The *wording* of user-facing messages is ADR-0030; this
+// is only about their *shape*.
 
 export class ParseArgsError extends Error {
   /**

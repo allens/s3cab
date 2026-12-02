@@ -431,13 +431,6 @@ have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes eve
   padding only when it ends inside the chunk the stream ended in; otherwise a raw `ABORT_ERR`,
   `ERR_STREAM_PREMATURE_CLOSE` or `ECONNRESET`. Loud, and padded snapshots come only from a block
   or tape copy of a bucket.
-- **A restore tells a 404 with no S3 code apart by whether the SDK can parse its body** (spec
-  check of real set 5). `isObjectNotFound` in `src/lib/s3.mjs` takes the SDK's `NotFound`,
-  which it gives a body its XML parser accepts, an empty one included, so that 404 is a miss,
-  checked against the deletion records; plain text, or nginx's 404 page with its `<hr>` left
-  open, comes back as a bare `Error` and stops the whole restore. The body's syntax decides, not a
-  rule. Loud either way, since a miss no record explains is damage, exit 1. Measured against a
-  local server; no provider seen sending one.
 - **s3cab and its S3 library can disagree about whether an endpoint is set** (review of
   [#525](https://github.com/allens/s3cab/pull/525)). `customEndpoint` in `src/lib/env.mjs`
   reads `AWS_ENDPOINT_URL_S3 ?? AWS_ENDPOINT_URL`, so an empty `AWS_ENDPOINT_URL_S3` hides a
@@ -505,6 +498,15 @@ have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes eve
   listing every file under it and suggesting a rename of those files or an exclude pattern,
   neither of which helps. A folder reached through a link whose real path has no UTF-8 form
   fails on a raw `ENOENT` from `scandir`. Loud, and only a seed, so low. Run in WSL.
+- **A deletion record numbered past 2^53 is misread, and misnumbers the next one.**
+  `listDeletionRecordFiles` and `writeDeletionRecord` in `src/lib/deletion-record.mjs` carry
+  `<n>` as a `Number`. Reading, a larger `<n>`, or one from 1e21 up, which prints as `1e+21`,
+  rebuilds as another key: its GET misses, the record counts as invalid, and the hashes it
+  lists read as `missing`, exit 1. Writing is worse. Next to a record at exactly 2^53, `i++`
+  never passes 2^53, whose PUT is refused, so `s3cab delete` sends PUTs forever. Next to one
+  from 1e21 up, the new record lands at `objects.deleted-1e+21.tsv`, which no reader lists, and
+  the objects it records are deleted with nothing to explain them: restore and verify report
+  them as damage. Only a hand-placed key gets there. Unmeasured.
 
 The list must reach zero before a release to `latest`, at which point this file is deleted
 rather than kept empty. Anything found before Issues open goes back in the list here.

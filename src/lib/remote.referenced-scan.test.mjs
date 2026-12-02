@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import { beforeEach, describe, it, mock } from "node:test";
 import { gzipSync } from "node:zlib";
-import { s3Seam } from "../../test/helpers/s3-seam.mjs";
+import { noSuchKey, s3Seam } from "../../test/helpers/s3-seam.mjs";
 import { HEADING } from "./snapshot-file.mjs";
 
 // Unit tests for referencedObjects' snapshot-read error handling, mocking the
@@ -29,7 +29,7 @@ beforeEach(() => {
 
 // The scan's two reads, and nothing else: the listing it walks and the bodies it
 // pulls. `isObjectNotFound` is left to the stencil's default — the real
-// name-based predicate, which the vanished-snapshot case below depends on.
+// predicate, which the vanished-snapshot case below depends on.
 mock.module("./s3.mjs", {
   exports: s3Seam({
     listObjects: async function* () {
@@ -57,7 +57,7 @@ describe("referencedObjects snapshot-read error handling (mocked s3)", () => {
   it("skips a snapshot that vanished between LIST and read — not unreadable, no abort", async () => {
     snapshotKeys = [key("s", "20250101T0000"), key("s", "20250102T0000")];
     onGetStream = async () => {
-      throw named("NoSuchKey");
+      throw noSuchKey("s3://b/snapshots/s");
     };
 
     const bySet = await referencedObjects(BUCKET);

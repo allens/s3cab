@@ -154,7 +154,7 @@ describe("backup → restore round trip (real bucket)", () => {
   it("skips a file whose object is gone from the bucket and restores the rest", async () => {
     // The mocked unit tests (src/commands/restore.downloads.test.mjs) fake
     // getObject outright, so only a real bucket proves what this depends on: that
-    // a GET on an absent key surfaces as `NoSuchKey` all the way out through
+    // a GET on an absent key surfaces as a 404 all the way out through
     // getStream → writeFileAtomic, rather than as some wrapped stream error. That
     // is the mock-vs-real gap #171's ABORT_ERR fell into.
     await using dir = await mkTmpDir();
