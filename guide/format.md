@@ -204,9 +204,12 @@ The rules for writers:
   can each have a bucket of that name: key it by all three. The endpoint's part is empty
   when none is set, and compared as text, so the same store spelled another way, AWS's own
   URL included, finds no pair: the safe side. Keeping the pair before the claim's PUT or
-  after it is your tool's choice too. s3cab keeps it per set, each with one bucket, once
+  after it is your tool's choice too, but one kept before mustn't replace a pair already
+  kept until the PUT succeeds: a 412 would leave a holder with a pair that matches nothing.
+  s3cab keeps it per set, each with one bucket, once
   the PUT has succeeded, so a stop between the two leaves a set it must take over, and it
-  forgets the pair once it stops matching. A holder
+  forgets the pair once it stops matching. Its key leaves the endpoint out, so a run sent to
+  another endpoint with a bucket of that name forgets the real pair: a known defect. A holder
   that has lost its pair is refused like any other machine, and must take the set over to
   publish again. Taking over is a person's decision, so a tool with nobody to ask can't
   publish to such a set.
@@ -735,7 +738,7 @@ user and machine best. No reader takes it apart. `OWNER` is only ever compared w
 the same tool wrote, and a lock's `BY` with what a run of it would write now, so each run
 must spell it alike. Nothing requires the two to match. A name can hold a CR or LF (a Linux
 host name may), which would cut a `.info` or lock line short: write them there as `␍`
-(U+240D) and `␊` (U+240A), as a snapshot does.
+(U+240D) and `␊` (U+240A), as a snapshot does. s3cab doesn't yet: a known defect.
 
 `SPEC` changes when the format does, never for a change of wording on this page. No reader
 refuses a file over it: it says which spec to read the file against, and is there for
@@ -880,8 +883,9 @@ runs through a `DIR` with no file row under it breaks nothing. On Windows,
 name one file: s3cab never writes more than one of them, and a hand-edited file that holds
 several meets the destination's rules instead (see [reading](#reading)). So do `C:\P\a` and
 `C:/P/a/b.txt`: the first row in the snapshot that lands restores, and a later one is reported
-as a collision or as in the way, exit 1, unless its hash was already found missing or
-**withheld**: downloaded, and not written because it didn't hash to its key.
+as a collision or as in the way, exit 1. A later row whose hash was already found missing or
+**withheld** (downloaded, and not written because it didn't hash to its key) is reported as
+that instead, unless a folder stands at its own name: that is in the way even then.
 After an exact prefix, though, any separator of the path's kind counts: `C:\P\a` runs through
 `C:\P\a/c.txt`, and both rows are refused. A POSIX path's only separator is `/`.
 
@@ -1011,8 +1015,8 @@ the same s3cab, therefore differ in `@SNAPSHOT NAME`, `START` and `FINISH`, and 
 A deletion record has no finish instant: each `#deleted` row has its own.
 
 A snapshot with **no file rows at all** is perfectly legal: an empty backup set, not a
-damaged file. So is one with no `@SET DIR` row, though s3cab refuses to back up a set with no
-member directory.
+damaged file. It needs no `@SET DIR` row either, though s3cab refuses to back up a set with
+no member directory.
 
 ### Snapshot names
 
@@ -1064,7 +1068,8 @@ of three things:
   record is the exception: it is distrusted instead (below), and its well-formed rows before
   the first `.`, each ended by an LF, still count.
 - **Refuse one path, restore the rest, and exit nonzero** for a file row that breaks a rule
-  in the list above. A **malformed** file row is one whose hash, size or time breaks the
+  in the list above, unless the rule is only that a `#` row repeats its path (below). A
+  **malformed** file row is one whose hash, size or time breaks the
   last of them. Check in this order:
   1. One path in two file rows refuses both. Every file row takes part, a malformed one
      included, so a malformed twin refuses its well-formed sibling too.
@@ -1211,7 +1216,7 @@ For a restorer, or anything else that reads the files.
 - Fetch each file row's content from `objects/<hash>`, an empty file's
   `e3b0c442…b855` like any other, and check that what you downloaded
   hashes to that key. The hash decides: s3cab never compares the size column with the
-  download.
+  download. Never write a download that doesn't hash to its key.
 - When a fetch misses, and only then, look the hash up in every `objects.deleted-<n>.tsv`
   read as one set, only well-formed rows before the first `.`, each ended by an LF. A hash a
   record lists, in a row dated after the snapshot's [`START`](#the-whole-snapshot-rows), the
@@ -1251,6 +1256,8 @@ For a restorer, or anything else that reads the files.
   names the three. A write that fails for any reason but its name or something in its way,
   such as no permission, a full disk, or an `<output>` you may not write in, says nothing
   about the file: s3cab stops the whole restore on one, exit 1, and keeps what it restored.
+  On a drive the machine lacks it doesn't yet: it reports every row as a name refused, a
+  known defect.
 - Tell a destination that was there before the restore from one this restore wrote:
   - Tell them by the file, never by how its path is spelled: where the disk ignores case, a
     twin's path finds the file the first row wrote. Keep each written file's identity, as
@@ -1288,7 +1295,8 @@ For a restorer, or anything else that reads the files.
     wherever it points. It is in the way whatever lies beyond it, even a file at the row's
     own name, which isn't in the folder you chose, so isn't one there before. The chosen
     folder itself, and any folder above it, may be a link: it was named, as a member
-    directory is.
+    directory is. s3cab doesn't yet count a volume mounted on a folder, a junction to
+    `\\?\Volume{…}`, as one: a known defect.
 - Set each restored file's modification time to the stored one, [to the
   millisecond](#paths). s3cab sets its access time to the same instant.
 - Read each modification time back, [rounded](#paths) to the nearest millisecond. s3cab
@@ -1313,6 +1321,12 @@ For a restorer, or anything else that reads the files.
   checks column 4 of every `@` row as an instant refuses every file at its first line.
 - **Trimming in Python.** `str.strip()` isn't quite the trim for the leading fields: it also
   removes `\x1c` to `\x1f` and U+0085, and keeps a byte-order mark.
+- **Decoders that drop a BOM.** Node's `TextDecoder` by default, .NET's `StreamReader` and
+  Python's `utf-8-sig` remove a BOM at the start of the text before you see it. A deletion
+  record that starts with a BOM and a `.` then ends at its first line, and the objects its
+  rows list read as damage. Keep the BOM: `TextDecoder` with `ignoreBOM: true`, a
+  `StreamReader` given `new UTF8Encoding(false, true)` and `false` for detecting one, or
+  Python's `utf-8`.
 - **Digits in Python.** `int()` is no test of digits: it takes `"+12"`, `" 12\n"`, `"1_2"`
   and full-width digits alike. In a regex, `\d` matches any Unicode digit, and `$` also
   matches before a final `\n`: use `[0-9]` and `re.fullmatch`.
@@ -1416,7 +1430,8 @@ For a restorer, or anything else that reads the files.
   holding `"`, `*`, `<`, `>`, `?`, `|` or a control character, U+0001 to U+001F; U+007F it
   takes. Keep the prefix through the whole path, and build it by joining the names yourself:
   .NET's `Path.GetFullPath` tidies a plain path as Windows does, which can drop a trailing
-  dot or space from a name, though it leaves a `\\?\` path as it is. A share is written
+  dot or space from a name, though it leaves a `\\?\` path as it is: so on .NET 10, and on
+  .NET Framework 4.8 with the path handling the next hint turns on. A share is written
   `\\?\UNC\server\share`.
 - **`\\?\` in a .NET Framework program built with bare `csc`.** It runs with the old path
   handling, which throws on `\\?\` and on a path past 260 characters, except `File.Exists`,
@@ -1524,12 +1539,12 @@ For a restorer, or anything else that reads the files.
   setting. Some names Windows misreads instead, which the checklist covers: `\` is a
   separator to it, so `a\..\x` climbs out of the output directory like a hand-added `..`.
   The format records what was there; what to do on arrival is your tool's choice, worth
-  stating, except that a download that doesn't hash to its key is never written. s3cab's:
+  stating, within the [reading checklist](#reading)'s rules. s3cab's:
   - of paths the destination holds as one file, by letter case or by macOS's Unicode
     normalization, the first row in the snapshot that lands restores and each later one is
     reported as a collision, exit 1, unless its hash was already found missing or withheld;
   - a file where the destination already has a folder of that name in another case, or
-    the reverse, is in the way, and reported the same way;
+    the reverse, is in the way, exit 1, in the order the reading checklist gives;
   - a name the destination won't create is reported, exit 1, and the rest restore.
 - **Storage class.** A bucket lifecycle rule that moves `objects/` to an archive tier breaks
   a plain download for every tool, s3cab included; s3cab's `verify` reports an object the
@@ -1537,7 +1552,7 @@ For a restorer, or anything else that reads the files.
 - **A 301 from S3.** S3 answers a request sent to a region other than the bucket's with a
   301 that has no `Location` header. The bucket's region is in its `x-amz-bucket-region`
   header: send the request again to that region, signed for it. The AWS JavaScript SDK does
-  this when `followRegionRedirects` is on, as s3cab sets it.
+  this when `followRegionRedirects` is on, as s3cab sets it when no endpoint is set.
 - **Access times.** The access time a restore sets doesn't last: Linux under `relatime`
   moves it at the file's first read, macOS's Spotlight reads a new file within seconds of it
   landing, and s3cab reads a landed file again to copy it to a later row with the same
@@ -1597,7 +1612,8 @@ For a restorer, or anything else that reads the files.
       link, a junction or a difference in case can't make one directory two.
     - spelled out: a name with a tab, CR or LF, written with `␉`, `␍` or `␊` in its `#` row,
       can be the same string as another entry's real name.
-    - s3cab stops at the first file path it finds twice.
+    - s3cab stops at the first file path it finds twice, but doesn't yet check a `#` row's
+      path: a known defect.
     - Nesting with no path in common, such as the inner directory left out of the outer
       one's walk, is no overlap, and nor is one directory named twice that holds nothing to
       give a row: each gets its `@SET DIR` row, and two the same break nothing.
@@ -1619,10 +1635,11 @@ For a restorer, or anything else that reads the files.
   the last, back up a folder with an ordinary path. Leaving out a name that would stop the
   run is the user's choice, not the tool's: one left out automatically, with exit 0, is
   missing from every restore, with only its `#excluded` row to say so. A run that stops
-  exits nonzero; s3cab's exits 1. Naming every cause or only the first is the tool's choice:
-  s3cab names in one go every name a snapshot can't hold, and every member directory that is
-  missing or can't be named, but stops at the first file path it finds twice and at the
-  first directory it can't list.
+  exits nonzero; s3cab's exits 1. Naming every cause or only the first is the tool's choice.
+  s3cab checks one kind of cause at a time and names all of that kind: every member
+  directory that is missing, then every one a snapshot can't name, then, once the walk is
+  over, every name a snapshot can't hold. It stops at the first member directory with no
+  real path, the first file path it finds twice and the first directory it can't list.
 - In an `#excluded` or `#error` row, where a name with a tab, CR or LF can still appear,
   write those characters as `␉` (U+2409), `␍` (U+240D) or `␊` (U+240A).
 - Start with the heading row, end with the `.`, and write the
