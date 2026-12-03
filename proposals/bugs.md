@@ -512,15 +512,18 @@ have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes eve
   them as damage. Only a hand-placed key gets there. Unmeasured.
 - **`backup` can give one path two rows**, which [guide/format.md](../guide/format.md) says
   stops the run. `walkDirs` in `src/lib/walk.mjs` checks only file paths for repeats, and
-  stops at the first kept file it reaches twice. So a member directory that holds no kept
-  file, named twice or nested in another and not left out of its walk, is walked twice
-  without a word, and its `#excluded` and `#error` rows are written twice:
-  `walkDirs([d, d], ["*.tmp"])`, with no kept file in `d`, returned one `#excluded` path
-  twice and one junction's `#error` path twice. And `errorLine` and `writeSnapshot` in
+  stops at the first kept file it reaches twice. So a member directory walked twice, named
+  twice or nested in another and not left out of its walk, writes its `#excluded` and
+  `#error` rows twice when it holds no kept file: `walkDirs([d, d], ["*.tmp"])`, with no
+  kept file in `d`, returned one `#excluded` path twice and one junction's `#error` path
+  twice. Patterns match relative to each member directory, so one walk can also keep a file
+  the other leaves out: with `/a` and `/a/b` in the set and `*.tmp` excluded, `/a`'s walk
+  keeps `/a/b/x.tmp` and `/a/b`'s gives it an `#excluded` row, so a file row and a `#` row
+  share one path, nothing thrown. And `errorLine` and `writeSnapshot` in
   `src/lib/snapshot-file.mjs` spell out a tab, CR or LF in a `#` row, so a link named `x<TAB>y`
   beside a real `x␉y` gives two rows one path, where the link gets an `#error` row (its target
   outside the backup) or is left out. A reader restores the same files either way.
-  Run on Windows; the spelled-out case is from the code.
+  The repeated directory was run on Windows; the other two cases are from the code.
 - **A restore onto a drive this machine lacks blames every name.** On Windows `mkdirSync`
   there fails `ENOENT` (`Q:\out\C\a`, measured), which `isRefusedName` in
   `src/lib/restore.mjs` takes for the disk refusing the name. So `--output` on a missing drive,

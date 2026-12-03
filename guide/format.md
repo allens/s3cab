@@ -722,7 +722,7 @@ can go stale later without the row being wrong.
 | `@SNAPSHOT BY` | who took it, as `user@machine` |
 | `@SNAPSHOT START` | the instant the run started, before any member directory was walked (column 4), and the time zone the name was minted in |
 | `@SNAPSHOT FILES` | the number of file rows |
-| `@SNAPSHOT SIZE` | the sum of the size column; in [canonical form](#canonical-form), then a space and a readable form in parentheses |
+| `@SNAPSHOT SIZE` | the sum of the size column as a plain decimal, then, in [canonical form](#canonical-form), a space and a readable form in parentheses |
 | `@SNAPSHOT FINISH` | the instant the run had [every file row and `#` row](#the-last-line), before the snapshot is uploaded (column 4), and how long the run took to get there (`9s`, `12m 21s`, `3h 04m`) |
 
 Any other `@CLIENT` row belongs to the tool `@CLIENT NAME` names, and only that tool gives it
@@ -884,8 +884,8 @@ name one file: s3cab never writes more than one of them, and a hand-edited file 
 several meets the destination's rules instead (see [reading](#reading)). So do `C:\P\a` and
 `C:/P/a/b.txt`: the first row in the snapshot that lands restores, and a later one is reported
 as a collision or as in the way, exit 1. A later row whose hash was already found missing or
-**withheld** (downloaded, and not written because it didn't hash to its key) is reported as
-that instead, unless a folder stands at its own name: that is in the way even then.
+**withheld** (downloaded, and not written because it didn't hash to its key) may be reported
+as that instead, in the order the [reading checklist](#reading) gives.
 After an exact prefix, though, any separator of the path's kind counts: `C:\P\a` runs through
 `C:\P\a/c.txt`, and both rows are refused. A POSIX path's only separator is `/`.
 
@@ -1069,8 +1069,8 @@ of three things:
   the first `.`, each ended by an LF, still count.
 - **Refuse one path, restore the rest, and exit nonzero** for a file row that breaks a rule
   in the list above, unless the rule is only that a `#` row repeats its path (below). A
-  **malformed** file row is one whose hash, size or time breaks the
-  last of them. Check in this order:
+  **malformed** file row is one whose hash, size or time breaks the list's last rule. Check
+  in this order:
   1. One path in two file rows refuses both. Every file row takes part, a malformed one
      included, so a malformed twin refuses its well-formed sibling too.
   2. Each row on its own: a malformed one is refused, and so is one whose path breaks a path
@@ -1322,11 +1322,11 @@ For a restorer, or anything else that reads the files.
 - **Trimming in Python.** `str.strip()` isn't quite the trim for the leading fields: it also
   removes `\x1c` to `\x1f` and U+0085, and keeps a byte-order mark.
 - **Decoders that drop a BOM.** Node's `TextDecoder` by default, .NET's `StreamReader` and
-  Python's `utf-8-sig` remove a BOM at the start of the text before you see it. A deletion
-  record that starts with a BOM and a `.` then ends at its first line, and the objects its
-  rows list read as damage. Keep the BOM: `TextDecoder` with `ignoreBOM: true`, a
-  `StreamReader` given `new UTF8Encoding(false, true)` and `false` for detecting one, or
-  Python's `utf-8`.
+  Python's `utf-8-sig` remove a BOM at the start of whatever they decode: of every line,
+  where a deletion record is decoded line by line. A line of a BOM and a `.` then reads as
+  the `.`, so the record ends there, and the objects its later rows list read as damage.
+  Split the bytes on LF and decode each line with one that keeps the BOM: `TextDecoder` with
+  `ignoreBOM: true`, .NET's `new UTF8Encoding(false, true).GetString`, or Python's `utf-8`.
 - **Digits in Python.** `int()` is no test of digits: it takes `"+12"`, `" 12\n"`, `"1_2"`
   and full-width digits alike. In a regex, `\d` matches any Unicode digit, and `$` also
   matches before a final `\n`: use `[0-9]` and `re.fullmatch`.
@@ -1742,7 +1742,9 @@ the `.`.
   `endpoint_url` in the shared config file (`~/.aws/config`). Ask the library which endpoint
   it will use rather than reading the variables yourself, so `@SET ENDPOINT`, the storage
   class and the kept pair's key follow where the requests really go. s3cab reads only the two
-  variables today, so an endpoint from the config file is missed: a known defect.
+  variables today, the first that is set even when it is empty, so an endpoint from the
+  config file, or an `AWS_ENDPOINT_URL` behind an empty `AWS_ENDPOINT_URL_S3`, is missed: a
+  known defect.
 - **Rounding a modification time.** A floating-point count of seconds can't hold every
   NTFS tick, so rounding it to the millisecond can put a near-tie on the wrong side. Round
   the integer nanosecond count, and not with Python's `round()`, which takes a tie to the
