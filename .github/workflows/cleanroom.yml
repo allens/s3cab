@@ -82,7 +82,7 @@ jobs:
       # expiry, and the build writes it into ENVIRONMENT.md; configure-aws-credentials
       # exports none.
       - run: echo "AWS_CREDENTIAL_EXPIRATION=$(node -p 'new Date(Date.now() + 6 * 3600e3).toISOString().slice(0, 19) + "Z"')" >> "$GITHUB_ENV"
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: us-east-1 # both clean-room buckets' region
