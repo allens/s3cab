@@ -438,7 +438,10 @@ have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes eve
   `endpoint_url` from the `~/.aws/config` profile, which s3cab never looks at. Then requests
   go to the provider while s3cab thinks it is on AWS: it sends Glacier Instant Retrieval and
   `AES256`, which R2 refuses, and a run that gets through writes no `@SET ENDPOINT` row.
-  Unmeasured.
+  Unmeasured. Decided: any endpoint the SDK sends to counts as set, as
+  [guide/format.md](../guide/format.md) now says, so the SDK's resolution decides. How s3cab
+  learns it is open: `customEndpoint` can't ask a client, since `clientConfig` calls it to
+  build one, and `provider.mjs` calls it on parsed env files.
 - **A holder's pair is deleted when the endpoint alone changes** (review of
   [#525](https://github.com/allens/s3cab/pull/525)). The pair is kept per set, in
   `~/.s3cab/sets/<set>/claim`, but the endpoint comes from the shell when the set's env names
@@ -507,6 +510,40 @@ have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes eve
   from 1e21 up, the new record lands at `objects.deleted-1e+21.tsv`, which no reader lists, and
   the objects it records are deleted with nothing to explain them: restore and verify report
   them as damage. Only a hand-placed key gets there. Unmeasured.
+- **`backup` can give one path two rows**, which [guide/format.md](../guide/format.md) says
+  stops the run. `walkDirs` in `src/lib/walk.mjs` checks only file paths for repeats, and
+  stops at the first kept file it reaches twice. So a member directory walked twice, named
+  twice or nested in another and not left out of its walk, writes its `#excluded` and
+  `#error` rows twice when it holds no kept file: `walkDirs([d, d], ["*.tmp"])`, with no
+  kept file in `d`, returned one `#excluded` path twice and one junction's `#error` path
+  twice. Patterns match relative to each member directory, so one walk can also keep a file
+  the other leaves out: with `/a` and `/a/b` in the set and `*.tmp` excluded, `/a`'s walk
+  keeps `/a/b/x.tmp` and `/a/b`'s gives it an `#excluded` row, so a file row and a `#` row
+  share one path, nothing thrown. And `errorLine` and `writeSnapshot` in
+  `src/lib/snapshot-file.mjs` spell out a tab, CR or LF in a `#` row, so a link named `x<TAB>y`
+  beside a real `x␉y` gives two rows one path, where the link gets an `#error` row (its target
+  outside the backup) or is left out. A reader restores the same files either way.
+  The repeated directory was run on Windows; the other two cases are from the code.
+- **A restore onto a drive this machine lacks blames every name.** On Windows `mkdirSync`
+  there fails `ENOENT` (`Q:\out\C\a`, measured), which `isRefusedName` in
+  `src/lib/restore.mjs` takes for the disk refusing the name. So `--output` on a missing drive,
+  or restoring in place a backup from a drive this machine lacks, reports every row as a name
+  the destination won't create, exit 1, instead of stopping on the first. Nothing is written.
+  The full restore wasn't run.
+- **A user or machine name holding a CR or LF goes into `.info` and locks as it is.**
+  [guide/format.md](../guide/format.md) says to write them as `␍` and `␊`, as snapshots and
+  deletion records do through `showControlChars`, but `formatInfo` in `src/lib/set-marker.mjs`
+  and `formatLock` in `src/lib/locks.mjs` take `userAtMachine` raw. A Linux host name can hold
+  an LF (`sethostname` in an unprivileged namespace, measured), and `OWNER` and `BY` are then
+  cut at it when read: s3cab still matches its own pair, but never takes its own dead locks
+  for its own, so never removes them. Rare, and on the safe side.
+- **A restore writes through a volume mounted on a folder in `<output>`**, which
+  [guide/format.md](../guide/format.md) counts as a junction, so in the way. `linkedFolder` in
+  `src/lib/restore.mjs` asks `lstatSync(…).isSymbolicLink()`, and libuv's Windows `lstat`
+  (`fs__readlink_handle` in `src/win/fs.c`) takes only a junction to `\??\<drive>:\` for a
+  link: one to `\??\Volume{GUID}` it reads again as a plain folder. Each file under the mount
+  lands on the mounted volume, exit 0. From libuv's source, unmeasured: mounting a volume
+  needs an administrator.
 
 The list must reach zero before a release to `latest`, at which point this file is deleted
 rather than kept empty. Anything found before Issues open goes back in the list here.
