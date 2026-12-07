@@ -372,6 +372,53 @@ before the wait; `cleanup` on a bucket with objects and no set takes every objec
 have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes every key under
 `.s3cab/sets/<set>/`, whatever else might be there.</sub>
 
+<sub>The **read of the fixes merged since those reads** (2026-12-04, Claude Fable 5.2 at xhigh,
+reading `4e10c04b`; brief: break each fix in #514, #520, #521, #523, #524, #527, #528 and #535,
+by an input or a state where its defect still happens or the fix itself loses or misreports
+data, and check each statement they added to [guide/format.md](../guide/format.md); Windows 11,
+and WSL2 on ext4, a `/mnt` drive and loop-mounted vfat and exFAT images; no real bucket) found
+seven in those fixes and one in passing, the entries below marked with what they read, each
+naming its failing tests. It also ran the share case of the home
+reached under a second path, and added a proxy's 404 to the fast-clock entry. **Held:**
+compaction under crossing compactions and a crossing `delete`, its already-compact shortcut,
+and an empty merge kept at the highest index, which by induction never goes, and no index is
+used twice; `forget` taking a set out: the write-then-list on both sides, a backup starting
+before or after the retire lock or publishing between `forget`'s listing and its lock, and a
+dead process's lock removed only for the same system; `upload --snapshot` and `--since` reading
+exactly the names the listing reads; cleanup's top-up feeding compaction's keep-set; a backup's
+trust in its baseline beside a `forget`; restore's twins by case, Unicode form and trailing dot
+against what vfat and exFAT fold (measured: both give twins one device and inode, exFAT keeps
+a trailing space as its own name), a false "ours" only ever loud; device and inode unique
+on NTFS, `\\wsl.localhost` and an SMB share; the landing's no-hard-link fallback on vfat and
+exFAT, which lands a plain file; `realPath` spelling each name as its folder lists it; the home
+left out under a relative, trailing-separator, other-case, linked or drive-root `S3CAB_HOME`,
+by `upload --dir`, `setup` and a `takeover`'s `dirs.txt`; the walk and the `@SET DIR` rows
+coming from one resolution; the sentences these fixes added to the guide (instants, snapshot
+names, row types, drive letters, `DIR` matching, a `START` after its lock, `#error` exit
+codes); restore's fetch taking every 404 for a miss and no 403, 410 or redirect; redaction of
+each shape AWS echoes a token in, under any header spelling, with the reply itself out of the
+debug dump; a set's keys clearing all seven exported credential variables; env files made
+`0600` before the secret is written; an overwrite on ext4 keeping `0600`, `0755` and `0444`
+and dropping set-user-ID; `envLine` over 30,000 fuzzed sequences of edits; `validateEndpoint`'s
+loopback spellings, wrong only toward a needless warning; a new identity's three files; the
+90-day and takeover statements. As documented, so not listed: an identity made before #528
+keeps its `ca.key`, to delete by hand, and on Windows `restore --overwrite` stops at a
+read-only file (`EPERM` from the rename), as the guide says of a write refused for no
+permission. **Suspicions, not run:** a member link, or a subfolder swapped for one,
+retargeted into the home mid-walk; an empty `S3CAB_HOME`, which makes the working directory
+the home; two Linux machines with one `user@machine`, and a Windows container judging the
+host's pids; a reused inode, or a 128-bit ReFS file ID, read as a twin; `ẞ` against `ß` in a
+twin's spelling; ext4's case folding, 8.3 short names, and FAT or exFAT on Windows; a
+`takeover` crossing a `forget` whose `assertHeld` ran before its prompt; a 200 with a foreign
+body for `.info`, which would delete the claim as the 404 does, or for a lock; a store
+answering `If-None-Match: *` with a 200; a cleanup not seeing a live upload lock through the
+same `listLocks`; a provider echoing the token under a field the redactor doesn't know, or in
+a list; an AWS error inside an `AggregateError`; a root-run overwrite leaving a user's files
+root-owned; a destination's mode tightened while its content downloads; a byte-order mark in
+an env file; a full disk after `writeOwnerOnly` truncates; an `endpoint_url` in
+`~/.aws/config`, used with no http warning; a set with an endpoint and no keys signing with
+the shell's token there. macOS not run.</sub>
+
 <sub>The **read of set holding and endpoint choice** (2026-12-04, Claude Fable 5.2 at xhigh,
 reading `4e10c04b`; brief: a machine writing snapshots into a set it doesn't hold, two machines
 both acting as a set's holder, a hold lost with no way back s3cab names, a `backup` landing in
@@ -402,13 +449,41 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
 
 **Open:**
 
+- **A 404 that no store sent still reads as "gone" to every reader but restore's fetch** (read
+  of [#535](https://github.com/allens/s3cab/pull/535)). The SDK itself names a 404 `NotFound`
+  when it has no body, a well-formed HTML page or an XML error with no `<Code>`, and
+  `isObjectNotFound` in `src/lib/s3.mjs` takes that name. The comment on `isAnyNotFound` says
+  these readers are kept off a proxy's 404, which holds only for `NoSuchBucket` and for a body
+  the XML parser refuses. Such an answer to the `.info` read has `assertHeld` delete this
+  machine's claim. To a lock read, `listLocks` drops the listed lock, so a `backup` runs past a
+  `cleanup`'s delete lock and publishes a snapshot naming content the cleanup then deletes,
+  both exit 0. To both of `cleanup`'s reads of a listed snapshot, in a set with another
+  readable one, it deletes what only that snapshot names. And `verify` exits 0 without reading
+  that snapshot. Failing tests in
+  [src/lib/s3.adversarial-404.test.mjs](../src/lib/s3.adversarial-404.test.mjs) (the real SDK
+  against a loopback server) and
+  [test/model/model.adversarial-404.test.mjs](../test/model/model.adversarial-404.test.mjs),
+  Windows 11 and WSL2. The three bodies are made up: which proxy sends which wasn't looked into.
+- **`find`'s warning that an object also backs a file in another set reads only this computer's
+  snapshot files** (read of [#514](https://github.com/allens/s3cab/pull/514)). `find` in
+  `src/commands/find.mjs` hands `findInSnapshots` the sets attached here, and `otherPaths` in
+  `src/lib/find.mjs` reads each one's local snapshot folder. So it is silent for a set this
+  computer hasn't attached, and for an attached set's snapshot that is in the bucket and not on
+  this disk, and `delete` checks nothing itself: the object goes, and that set's `restore`
+  exits 0 without the file, calling it deleted on purpose. [guide/find.md](../guide/find.md)
+  says "the other sets in the same bucket are still read" and that what is on disk is what is
+  in the bucket, and [guide/maintenance.md](../guide/maintenance.md) that `find` names a set
+  you didn't search when it holds the object. Failing tests in
+  [test/model/model.adversarial-find.test.mjs](../test/model/model.adversarial-find.test.mjs),
+  Windows 11 and WSL2.
 - **s3cab's home reached under a second path is backed up, keys and all,** when it isn't named
   `.s3cab` (review of [#523](https://github.com/allens/s3cab/pull/523)). `walkFiles` and
   `inHome` in `src/lib/walk.mjs` know the home by the one path `realPath` gives it, so a bind
   mount (`/mnt/me` over `/home/me`, home `/home/me/state`), a Windows folder mount of a lettered
   volume, or a share named two ways (`\\localhost\D$\Backups`) walks into it. Device and inode
   would catch it, except on mounts that number every entry 0, and cost a `stat` per folder in the
-  walk. Unmeasured; rare.
+  walk. The share was run on Windows 11: with the home at `C:\…\keys` and the member directory
+  named `\\localhost\C$\…`, `walkDirs` listed `keys\env`. The two mounts are unmeasured. Rare.
 - **The AWS SDK warns of two credential sources when a set's profile meets exported keys**
   (review of [#527](https://github.com/allens/s3cab/pull/527)). `applyEnv` in `src/lib/env.mjs`
   leaves the shell's keys beside a set's profile, for a profile with
@@ -416,6 +491,59 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   credential sources detected" warning once per run, telling the user to unset one. The profile
   wins (`auth.shell-keys.test.mjs`), so only the advice is wrong. Filtering it means handing the
   chain a logger that drops that one message.
+- **`provider` says a set's keys or profile are cleared or replaced, and they stay in use, when
+  the line was written by hand as `export KEY=value`** (read of
+  [#527](https://github.com/allens/s3cab/pull/527) and
+  [#528](https://github.com/allens/s3cab/pull/528)). `removeEnvKey` and `updateEnvFile` in
+  `src/lib/env-file.mjs` find a key's line with `^KEY=`, and `parseEnv` also reads
+  `export KEY=…`, an indented line and `KEY = …`. So `provider --unset keys` and
+  `provider --profile` leave the secret in the file and in use while saying it is cleared or
+  replaced, a new secret is added on a second line with the old one left beside it, and after
+  `provider --keys --endpoint` on a set with `export AWS_PROFILE=personal` the set signs in
+  with that profile at the new endpoint. The matching is older than both fixes, and needs a
+  hand-edited file. Failing tests in
+  [src/lib/env-file.adversarial-spellings.test.mjs](../src/lib/env-file.adversarial-spellings.test.mjs),
+  [src/commands/provider.adversarial-export-spelling.test.mjs](../src/commands/provider.adversarial-export-spelling.test.mjs)
+  and
+  [src/commands/provider.adversarial-export-profile.test.mjs](../src/commands/provider.adversarial-export-profile.test.mjs),
+  Windows 11 and WSL2.
+- **A set whose profile isn't in the AWS config signs in with the machine's own role, and s3cab
+  reports the profile** (read of [#527](https://github.com/allens/s3cab/pull/527)). The SDK's
+  chain takes a profile it can't resolve as "try the next link", on to a container's or an
+  instance's role, so `resolveCredentials` in `src/lib/auth.mjs` returns that role's
+  credentials, the "isn't in your AWS config" error never fires, and `credentialsUsed` names
+  the profile. Older than #527. Needs a server or a CI job with a role of its own, which a
+  desktop lacks. Failing test in
+  [src/lib/auth.adversarial-machine-role.test.mjs](../src/lib/auth.adversarial-machine-role.test.mjs),
+  with container credentials served on loopback, Windows 11 and WSL2.
+- **`S3CAB_RA=1` exported in the shell overrides a set's saved keys** (read of
+  [#527](https://github.com/allens/s3cab/pull/527)). `applyEnv` in `src/lib/env.mjs` clears
+  the shell's `AWS_*` credential variables when a set brings keys, but not the Roles Anywhere
+  marker, which `resolveCredentials` checks before the whole chain. As run, the sign-in fails
+  with a message that blames the set; with an identity saved for a bucket of the same name it
+  would sign the set's requests, not run. No guide tells anyone to export the marker, so low.
+  Failing test in
+  [src/lib/auth.adversarial-shell-marker.test.mjs](../src/lib/auth.adversarial-shell-marker.test.mjs),
+  Windows 11 and WSL2.
+- **An error reply the SDK can't parse that shows a token header crashes s3cab's error
+  report** (read of [#524](https://github.com/allens/s3cab/pull/524)). The SDK keeps such a
+  body on the error as `$responseBodyText`, a read-only field, and `redactFields` in
+  `src/lib/error.mjs` assigns the redacted text to it. That `TypeError` is thrown inside the
+  top-level `catch` in `src/s3cab.mjs`, so Node's dump of it replaces `ERROR: …`, under
+  `S3CAB_DEBUG` too. No token is printed. Run against a stand-in server whose error page lists
+  the request's headers; a real `SignatureDoesNotMatch` reply cut off mid-body should do the
+  same, not run. Loud, low. Failing tests in
+  [src/lib/error.adversarial-readonly-field.test.mjs](../src/lib/error.adversarial-readonly-field.test.mjs),
+  Windows 11 and WSL2.
+- **An overwritten file keeps its group's permission bits but not its group** (read of
+  [#527](https://github.com/allens/s3cab/pull/527)). `writeFileAtomic` in
+  `src/lib/atomic-file.mjs` gives the temp the old file's mode, and the temp is a new file,
+  in the restoring user's own group or the folder's. So a file `0640` for one group comes back
+  `0640` for another: the old group is locked out, and where users share a primary group,
+  that group can now read it. By reasoning, never wider than what the code before #527 left
+  under the same umask. Failing test in
+  [src/lib/atomic-file.adversarial-group.test.mjs](../src/lib/atomic-file.adversarial-group.test.mjs),
+  WSL2 on ext4; it skips on Windows and for a user in no second group. macOS not run.
 - **A leftover temp, once backed up, is reported restored and then removed** (read of
   #512/#513). `writeFileAtomic` removes whatever holds the temp's name before it writes, and the
   walk backs such a file up like any other. Since #513 a temp can outlive its run as a second hard
@@ -549,7 +677,12 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   file at true time +5; or an old snapshot uploaded after the delete — covers that object for
   good: lost afterwards, `verify` says "deleted … expected, not damage", exit 0, and `restore`
   exits 0 without it (the control at +15 reads `missing`). A `delete` whose DELETE pass fails
-  after its record is written leaves the same shape, a row for a present object.
+  after its record is written leaves the same shape, a row for a present object. And with such
+  a row, the object need not be lost: since [#535](https://github.com/allens/s3cab/pull/535)
+  `restore` takes any 404 on its fetch for a miss, so a proxy's 404 page for an object the
+  bucket holds restores nothing, reports the file deleted on purpose and exits 0, where it
+  used to stop the run
+  ([test/model/model.adversarial-404.test.mjs](../test/model/model.adversarial-404.test.mjs)).
   [guide/format.md](../guide/format.md) and
   [ADR-0064](../docs/adr/0064-path-scoped-delete-deletion-record.md) say so; the fix is the
   record saying when content was stored again — a format change, open pre-1.0. Pinned as a
@@ -603,6 +736,15 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   or restoring in place a backup from a drive this machine lacks, reports every row as a name
   the destination won't create, exit 1, instead of stopping on the first. Nothing is written.
   The full restore wasn't run.
+- **A restore onto FAT or exFAT on Linux stops at the first name the disk refuses** (found in
+  passing by the read of 2026-12-04, not in a fix it read). A name holding any of `: ? * | " <`
+  or a backslash gets `EINVAL` there, from the landing's `rename` or from `mkdir`, and
+  `isRefusedName` in `src/lib/restore.mjs` counts only `ENOENT` and `ENAMETOOLONG`. So the
+  error is thrown raw and every file after it is left unrestored, where the name should be
+  reported and the rest restored. Loud. Failing test in
+  [test/model/model.adversarial-refused-name.test.mjs](../test/model/model.adversarial-refused-name.test.mjs),
+  which skips unless `TMPDIR` is on such a disk; run in WSL2 on loop-mounted vfat and exFAT
+  images.
 - **A user or machine name holding a CR or LF goes into `.info` and locks as it is.**
   [guide/format.md](../guide/format.md) says to write them as `␍` and `␊`, as snapshots and
   deletion records do through `showControlChars`, but `formatInfo` in `src/lib/set-marker.mjs`
