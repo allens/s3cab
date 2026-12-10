@@ -588,17 +588,6 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   padding only when it ends inside the chunk the stream ended in; otherwise a raw `ABORT_ERR`,
   `ERR_STREAM_PREMATURE_CLOSE` or `ECONNRESET`. Loud, and padded snapshots come only from a block
   or tape copy of a bucket.
-- **s3cab and its S3 library can disagree about whether an endpoint is set** (review of
-  [#525](https://github.com/allens/s3cab/pull/525)). `customEndpoint` in `src/lib/env.mjs`
-  reads `AWS_ENDPOINT_URL_S3 ?? AWS_ENDPOINT_URL`, so an empty `AWS_ENDPOINT_URL_S3` hides a
-  set `AWS_ENDPOINT_URL`, where the SDK skips the empty one; and the SDK also reads
-  `endpoint_url` from the `~/.aws/config` profile, which s3cab never looks at. Then requests
-  go to the provider while s3cab thinks it is on AWS: it sends Glacier Instant Retrieval and
-  `AES256`, which R2 refuses, and a run that gets through writes no `@SET ENDPOINT` row.
-  Unmeasured. Decided: any endpoint the SDK sends to counts as set, as
-  [guide/format.md](../guide/format.md) now says, so the SDK's resolution decides. How s3cab
-  learns it is open: `customEndpoint` can't ask a client, since `clientConfig` calls it to
-  build one, and `provider.mjs` calls it on parsed env files.
 - **A holder's pair is deleted when the endpoint alone changes** (review of
   [#525](https://github.com/allens/s3cab/pull/525)). The pair is kept per set, in
   `~/.s3cab/sets/<set>/claim`, but the endpoint comes from the shell when the set's env names

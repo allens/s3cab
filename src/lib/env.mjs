@@ -34,25 +34,6 @@ import { resolveSet } from "./sets.mjs";
 // were retired; the set door is the whole mechanism now.
 
 /**
- * The custom S3 endpoint, if one is configured — present for any S3-compatible
- * provider that isn't AWS (Cloudflare R2, Backblaze B2, Wasabi, …). Its
- * presence is the single `targets-AWS?` signal: a set endpoint means "not AWS",
- * which gates the AWS-only behaviours (region redirects, storage class, SSE —
- * `s3.mjs`) and routes onboarding/guidance (`aws`, `credentialGuidance`).
- *
- * Honours the SDK-native `AWS_ENDPOINT_URL_S3` / `AWS_ENDPOINT_URL` variables
- * rather than inventing new surface (ADR-0005/0006); `provider --endpoint`
- * writes the specific `_S3` form (ADR-0047). Lives here — the env module — so
- * every reader shares one spelling of the fallback chain.
- * @param {NodeJS.Dict<string>} [env] - The variables to read: the process
- *   environment by default (the *effective*, post-layering view), or a
- *   `parseEnvFile` dict to ask about one layer in isolation.
- * @returns {string | undefined}
- */
-export const customEndpoint = (env = process.env) =>
-  env.AWS_ENDPOINT_URL_S3 ?? env.AWS_ENDPOINT_URL;
-
-/**
  * Parse an env file into a plain object, or `{}` if it doesn't exist. Synchronous
  * because `loadSet` is, and it runs on the synchronous path into a command body
  * (before any client is built). Exported so

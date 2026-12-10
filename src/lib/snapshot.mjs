@@ -2,7 +2,6 @@ import { createReadStream, createWriteStream } from "node:fs";
 import { dirname, join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { createGunzip } from "node:zlib";
-import { customEndpoint } from "./env.mjs";
 import { fileProps } from "./file-props.mjs";
 import {
   ELAPSED_COLUMNS,
@@ -12,6 +11,7 @@ import {
 } from "./format.mjs";
 import { tildeify } from "./home.mjs";
 import { clockedLine, terminalWidth } from "./progress.mjs";
+import { customEndpoint } from "./s3.mjs";
 import {
   assertNoWorkFile,
   listSnapshotNames,
@@ -309,11 +309,12 @@ export async function generateSnapshot(
     bytesTotal += sizes?.get(file)?.size ?? 0;
   }
 
+  const endpoint = await customEndpoint();
   const path = await writeSnapshot(set.snapshotsDir, moment, {
     set: {
       name: set.name,
       bucket: set.bucket,
-      endpoint: customEndpoint(),
+      endpoint,
       dirs: roots,
       patterns,
     },

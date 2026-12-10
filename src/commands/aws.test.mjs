@@ -19,6 +19,9 @@ import { useTempHome } from "../../test/helpers/temp-home.mjs";
 const ENV_VARS = [
   "AWS_ENDPOINT_URL_S3",
   "AWS_ENDPOINT_URL",
+  "AWS_CONFIG_FILE",
+  "AWS_PROFILE",
+  "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
   "AWS_REGION",
   "AWS_DEFAULT_REGION",
   "S3CAB_HOME",
@@ -39,6 +42,8 @@ beforeEach(() => {
   // should touch the real ~/.s3cab. (useTempHome sets S3CAB_HOME, restored above.)
   tmpHomeRoot = mkdtempSync(join(tmpdir(), "s3cab-aws-"));
   useTempHome(tmpHomeRoot);
+  // The SDK takes an endpoint from ~/.aws/config too, so not this machine's.
+  process.env.AWS_CONFIG_FILE = join(tmpHomeRoot, "no-aws-config");
 });
 afterEach(() => {
   rmSync(tmpHomeRoot, { recursive: true, force: true });

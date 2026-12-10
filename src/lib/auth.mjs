@@ -1,6 +1,6 @@
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";
 import { parseKnownFiles } from "@smithy/shared-ini-file-loader";
-import { customEndpoint, envSource, loadedSet } from "./env.mjs";
+import { envSource, loadedSet } from "./env.mjs";
 import { RolesAnywhereSessionError } from "./error.mjs";
 import { tildeify } from "./home.mjs";
 import {
@@ -367,10 +367,10 @@ const rawAwsError = (cause) => {
  * diagnosis — ADR-0037 rejects guessing a cause from a rejection we cannot
  * decode, and this claims nothing about why the server said no.
  *
- * Reads the environment at call time (like `loadedSet`/`customEndpoint`
- * alongside it), since a set's env layer is applied before any S3 call
- * (ADR-0022/0055). Every branch traces its own provenance through `envSource`
- * rather than assuming one: a shell export and a set's env file are
+ * Reads the environment at call time (like `loadedSet` alongside it), since a
+ * set's env layer is applied before any S3 call (ADR-0022/0055). Every branch
+ * traces its own provenance through `envSource` rather than assuming one: a
+ * shell export and a set's env file are
  * indistinguishable in `process.env`, so naming the wrong one would be the very
  * mystery this line exists to dispel. Close kin to `authNotice` in s3.mjs, but
  * worded for an error rather than a progress notice, and with no silent
@@ -736,9 +736,12 @@ export async function listProfiles() {
  * resolving eagerly) lets the SDK cache and refresh expiration-aware credentials
  * itself.
  *
- * @type {AwsCredentialIdentityProvider}
+ * @param {Parameters<AwsCredentialIdentityProvider>[0]} [awsIdentityProperties]
+ * @param {string} [endpoint] - The client's, which `clientConfig` in s3.mjs
+ *   binds in, for the error's remedy (none means AWS).
+ * @returns {Promise<AwsCredentialIdentity>}
  */
-export const resolveCredentials = async (awsIdentityProperties) => {
+export const resolveCredentials = async (awsIdentityProperties, endpoint) => {
   if (isRolesAnywhereMode()) {
     return resolveRolesAnywhereCredentials();
   }
@@ -753,7 +756,7 @@ export const resolveCredentials = async (awsIdentityProperties) => {
       set: loadedSet(),
       profile,
       knownProfiles,
-      endpoint: customEndpoint(),
+      endpoint,
     });
   }
 };

@@ -58,6 +58,8 @@ mock.module("../../../src/lib/format.mjs", {
 
 mock.module("../../../src/lib/s3.mjs", {
   exports: {
+    // The fake is no provider's endpoint, so AWS, as a run with none set.
+    customEndpoint: async () => undefined,
     listObjects: (/** @type {string} */ uri) =>
       backendHolder.current.listObjects(uri),
     getStream: (/** @type {string} */ uri) =>
