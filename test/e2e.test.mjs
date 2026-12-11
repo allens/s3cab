@@ -444,6 +444,7 @@ describe("cli (e2e)", () => {
           ...process.env,
           HOME: home,
           USERPROFILE: home,
+          S3CAB_RA: "", // exported, it would pick the sign-in ahead of the keys
           AWS_PROFILE: "work",
           AWS_ENDPOINT_URL: "http://127.0.0.1:1",
           AWS_ENDPOINT_URL_S3: "http://127.0.0.1:1", // wins if inherited
@@ -489,6 +490,7 @@ describe("cli (e2e)", () => {
             HOME: dir.path,
             USERPROFILE: dir.path,
             S3CAB_DEBUG: debug,
+            S3CAB_RA: "", // exported, it would pick the sign-in ahead of the keys
             AWS_PROFILE: "", // a set profile would win over the keys below
             AWS_ENDPOINT_URL: endpoint,
             AWS_ENDPOINT_URL_S3: endpoint, // wins if inherited
