@@ -32,6 +32,8 @@ beforeEach(() => {
       delete process.env[name];
     }
   }
+  // Exported in the shell, it picks the sign-in ahead of the whole chain.
+  delete process.env.S3CAB_RA;
   mock.method(console, "warn", () => {});
 });
 afterEach(() => {

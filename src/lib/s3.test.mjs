@@ -1353,6 +1353,7 @@ const AWS_VARS = [
   "AWS_SESSION_TOKEN",
   "AWS_PROFILE",
   "AWS_REGION",
+  "S3CAB_RA",
 ];
 
 describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)", () => {
@@ -1563,6 +1564,7 @@ describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)",
     process.env.AWS_SECRET_ACCESS_KEY = "test";
     delete process.env.AWS_SESSION_TOKEN;
     delete process.env.AWS_PROFILE; // static env creds must beat any host profile
+    delete process.env.S3CAB_RA; // and a Roles Anywhere sign-in the shell asks for
     process.env.AWS_REGION = "us-east-1";
     seen = [];
     conditions = new Map();
