@@ -8,9 +8,9 @@ import { updateEnvFile } from "./env-file.mjs";
 import { loadSet } from "./env.mjs";
 import { writeSet } from "./sets.mjs";
 
-// Adversarial read of #527. `applyEnv`'s rule that a set's keys replace the
-// shell's credentials covers the AWS variables; the Roles Anywhere marker picks
-// a credential mode too, ahead of the whole chain, and stays as the shell set it.
+// `applyEnv`'s rule that a set's keys replace the shell's credentials covers the
+// AWS variables; the Roles Anywhere marker picks a credential mode too, ahead of
+// the whole chain, and stays as the shell set it.
 //
 // One case per file: auth.mjs builds its chain once (auth.shell-keys.test.mjs).
 

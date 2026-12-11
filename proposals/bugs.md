@@ -377,9 +377,10 @@ reading `4e10c04b`; brief: break each fix in #514, #520, #521, #523, #524, #527,
 by an input or a state where its defect still happens or the fix itself loses or misreports
 data, and check each statement they added to [guide/format.md](../guide/format.md); Windows 11,
 and WSL2 on ext4, a `/mnt` drive and loop-mounted vfat and exFAT images; no real bucket) found
-seven in those fixes and one in passing, the entries below marked with what they read, each
-naming its failing tests. It also ran the share case of the home
-reached under a second path, and added a proxy's 404 to the fast-clock entry. **Held:**
+seven while reading those fixes, two of them older than the fixes, and one in passing, the
+entries below marked with what they read, each naming its failing tests. It also ran the share
+case of the home reached under a second path, and added a proxy's 404 to the fast-clock entry.
+**Held:**
 compaction under crossing compactions and a crossing `delete`, its already-compact shortcut,
 and an empty merge kept at the highest index, which by induction never goes, and no index is
 used twice; `forget` taking a set out: the write-then-list on both sides, a backup starting

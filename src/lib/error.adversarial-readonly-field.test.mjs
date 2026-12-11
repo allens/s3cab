@@ -11,10 +11,10 @@ import { redactEchoedCredentials } from "./error.mjs";
 /** @import { Server } from "node:http" */
 /** @import { AddressInfo } from "node:net" */
 
-// Adversarial read of #524. A reply that isn't S3's error XML — here an error
-// page that lists the request's headers, as an echo backend or a debugging proxy
-// does — makes the SDK keep the body on the error as `$responseBodyText`, a
-// read-only field. The redactor finds the token header in it and assigns.
+// A reply that isn't S3's error XML — here an error page that lists the
+// request's headers, as an echo backend or a debugging proxy does — makes the
+// SDK keep the body on the error as `$responseBodyText`, a read-only field. The
+// redactor finds the token header in it and assigns.
 describe("redactEchoedCredentials, a reply the SDK can't parse", () => {
   const TOKEN = "IQoJb3JpZ2luX2VjEXAMPLETOKEN";
   const OPEN = {
@@ -96,6 +96,11 @@ describe("redactEchoedCredentials, a reply the SDK can't parse", () => {
               ...process.env,
               HOME: dir.path,
               USERPROFILE: dir.path,
+              // Either, exported in the shell, would keep the child from the
+              // server: the first names another home, the second another
+              // sign-in.
+              S3CAB_HOME: join(dir.path, ".s3cab"),
+              S3CAB_RA: "",
               S3CAB_DEBUG: debug,
               AWS_PROFILE: "",
               AWS_ENDPOINT_URL: endpoint,

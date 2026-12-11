@@ -300,7 +300,7 @@ describe("adversarial read of 'any 404 is a miss'", () => {
     it(
       "doesn't call the file deliberately deleted, exit 0, when its fetch gets a proxy's 404",
       {
-        todo: "proposals/bugs.md: a later real loss reads as deliberate, with a proxy's 404",
+        todo: "proposals/bugs.md: a deleting machine's fast clock … makes a later real loss read as deliberate",
       },
       async () => {
         await using dir = await mkdtempDisposable(join("test", ".tmp"));

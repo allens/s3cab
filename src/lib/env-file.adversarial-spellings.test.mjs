@@ -6,11 +6,11 @@ import { describe, it } from "node:test";
 import { parseEnv } from "node:util";
 import { removeEnvKey, updateEnvFile } from "./env-file.mjs";
 
-// Adversarial read of #527/#528. `envLine` lets the parser judge what it writes,
-// but the two line edits still find a key's existing line with `^KEY=`. parseEnv
-// reads more spellings than that, and an env file is the user's to edit: a line
-// pasted from a provider's `export KEY=value` instructions, an indented one, or
-// one with spaces round the `=`.
+// `envLine` lets the parser judge what it writes, but the two line edits still
+// find a key's existing line with `^KEY=`. parseEnv reads more spellings than
+// that, and an env file is the user's to edit: a line pasted from a provider's
+// `export KEY=value` instructions, an indented one, or one with spaces round the
+// `=`.
 
 const OLD = "oldSecretOLDSECRETold0000000000000000000";
 const NEW = "newSecretNEWSECRETnew1111111111111111111";

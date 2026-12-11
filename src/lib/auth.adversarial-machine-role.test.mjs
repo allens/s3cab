@@ -12,10 +12,10 @@ import { writeSet } from "./sets.mjs";
 
 /** @import { AddressInfo } from "node:net" */
 
-// Adversarial read of #527. A set's profile replaces only AWS_PROFILE, so the
-// rest of the chain still reads the machine: here the container credentials a
-// CI job, an ECS task or an EKS pod is handed (an EC2 instance role is the same
-// link of the chain). A set profile that yields nothing falls through to them.
+// A set's profile replaces only AWS_PROFILE, so the rest of the chain still
+// reads the machine: here the container credentials a CI job, an ECS task or an
+// EKS pod is handed (an EC2 instance role is the same link of the chain). A set
+// profile that yields nothing falls through to them.
 //
 // One case per file: auth.mjs builds its chain once (auth.shell-keys.test.mjs).
 
@@ -32,6 +32,8 @@ beforeEach(() => {
       delete process.env[name];
     }
   }
+  // Exported in the shell, it picks the sign-in ahead of the whole chain.
+  delete process.env.S3CAB_RA;
   mock.method(console, "warn", () => {});
 });
 afterEach(() => {

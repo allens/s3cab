@@ -8,9 +8,8 @@ import { readSet, writeSet } from "../lib/sets.mjs";
 import { useTempHome } from "../../test/helpers/temp-home.mjs";
 import { provider } from "./provider.mjs";
 
-// Adversarial read of #527/#528, at the command: what `provider` tells the user
-// about keys it didn't remove. The cause is in lib/env-file.mjs
-// (env-file.adversarial-spellings.test.mjs).
+// At the command: what `provider` tells the user about keys it didn't remove.
+// The cause is in lib/env-file.mjs (env-file.adversarial-spellings.test.mjs).
 
 const SECRET = "oldSecretOLDSECRETold0000000000000000000";
 const OPEN = {

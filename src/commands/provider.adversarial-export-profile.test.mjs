@@ -8,10 +8,10 @@ import { loadSet } from "../lib/env.mjs";
 import { readSet, writeSet } from "../lib/sets.mjs";
 import { useTempHome } from "../../test/helpers/temp-home.mjs";
 
-// Adversarial read of #527/#528, end to end: `provider --keys` on a set whose
-// profile was written by hand as `export AWS_PROFILE=…`. The one-mode clearing
-// doesn't find that line (env-file.adversarial-spellings.test.mjs), so the set
-// keeps both, and the SDK takes a profile over keys.
+// End to end: `provider --keys` on a set whose profile was written by hand as
+// `export AWS_PROFILE=…`. The one-mode clearing doesn't find that line
+// (env-file.adversarial-spellings.test.mjs), so the set keeps both, and the SDK
+// takes a profile over keys.
 //
 // One case per file: auth.mjs builds its chain once (auth.shell-keys.test.mjs).
 
@@ -43,6 +43,8 @@ beforeEach(() => {
       delete process.env[name];
     }
   }
+  // Exported in the shell, it picks the sign-in ahead of the whole chain.
+  delete process.env.S3CAB_RA;
   mock.method(console, "warn", () => {});
 });
 afterEach(() => {

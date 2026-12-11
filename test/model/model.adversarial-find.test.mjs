@@ -68,6 +68,30 @@ const makeSet = async (root, set, dirName) => {
   return dir;
 };
 
+/**
+ * Two computers back the same content up to one bucket, each in its own set, so
+ * the bucket stores it once for both. Ends on the first computer, which has
+ * never attached the second's set.
+ * @param {string} root
+ * @returns {Promise<{ docs: string, snapshot: string }>} the second computer's
+ *   data directory, and its snapshot
+ */
+const twoComputers = async (root) => {
+  useHome(root, "mA");
+  const photos = await makeSet(root, "photos", "photos");
+  writeFileSync(join(photos, "raw.mov"), SHARED);
+  await backup("photos");
+
+  useHome(root, "mB");
+  const docs = await makeSet(root, "docs", "docs");
+  writeFileSync(join(docs, "keeper.mov"), SHARED);
+  const { snapshot } = await backup("docs");
+  clockHolder.current.advance(MINUTE_MS);
+
+  useHome(root, "mA");
+  return { docs, snapshot };
+};
+
 describe("adversarial read of find's dedup warning (#514)", () => {
   it("control: names a set this computer has attached, whose snapshots are on its disk", async () => {
     await using dir = await mkdtempDisposable(join("test", ".tmp"));
@@ -78,11 +102,34 @@ describe("adversarial read of find's dedup warning (#514)", () => {
     await backup("photos");
     const docs = await makeSet(root, "docs", "docs");
     writeFileSync(join(docs, "keeper.mov"), SHARED);
-    await backup("docs");
+    const { snapshot } = await backup("docs");
 
     const report = renderFind(await find(["raw.mov"], { set: "photos" }));
 
     assert.match(report, /also in 1 set not searched \('docs'\)/);
+    assert.ok(
+      await fake.peekBytes(BUCKET, `snapshots/docs/${snapshot}.tsv.gz`),
+      "the bucket has the snapshot too",
+    );
+  });
+
+  it("control: the delete that review feeds takes the other computer's file, and its restore exits 0", async () => {
+    await using dir = await mkdtempDisposable(join("test", ".tmp"));
+    const root = dir.path;
+    const { docs, snapshot } = await twoComputers(root);
+
+    await deleteHashes([sha256(SHARED)], { bucket: BUCKET, force: true });
+    useHome(root, "mB");
+    rmSync(join(docs, "keeper.mov"));
+    const restored = await restore([], {
+      set: "docs",
+      snapshot,
+      all: true,
+      output: join(root, "restored"),
+    });
+
+    assert.equal(restored.restored.length, 0);
+    assert.equal(process.exitCode, 0);
   });
 
   it(
@@ -92,47 +139,18 @@ describe("adversarial read of find's dedup warning (#514)", () => {
     },
     async () => {
       await using dir = await mkdtempDisposable(join("test", ".tmp"));
-      const root = dir.path;
-      useHome(root, "mA");
-      const photos = await makeSet(root, "photos", "photos");
-      writeFileSync(join(photos, "raw.mov"), SHARED);
-      await backup("photos");
+      await twoComputers(dir.path);
 
-      // A second computer backs its own set up to the same bucket. Its one file
-      // has the same content, so the bucket stores it once, for both sets.
-      useHome(root, "mB");
-      const docs = await makeSet(root, "docs", "docs");
-      writeFileSync(join(docs, "keeper.mov"), SHARED);
-      const { snapshot } = await backup("docs");
-      clockHolder.current.advance(MINUTE_MS);
+      const report = renderFind(await find(["raw.mov"], { set: "photos" }));
 
-      // Back on the first computer, which has never attached 'docs'.
-      useHome(root, "mA");
-      const found = await find(["raw.mov"], { set: "photos" });
-      const report = renderFind(found);
-
-      // What the review led to: the delete it fed, then the second computer's
-      // restore of the file it lost.
-      await deleteHashes([sha256(SHARED)], { bucket: BUCKET, force: true });
-      useHome(root, "mB");
-      rmSync(join(docs, "keeper.mov"));
-      const out = join(root, "restored");
-      const restored = await restore([], {
-        set: "docs",
-        snapshot,
-        all: true,
-        output: out,
-      });
-      assert.equal(restored.restored.length, 0, "control: the content is gone");
-      assert.equal(process.exitCode, 0, "control: and the restore exits 0");
-
+      // The set's name in quotes: the report prints the file's whole path, which
+      // can hold a bare `docs` of its own.
       assert.match(
         report,
-        /docs|sets? (of|in) .* (not|n't) (on|attached)/i,
+        /'docs'|sets? (of|in) .* (not|n't) (on|attached)/i,
         "find --set photos showed no warning, and no word that it can't see " +
           "the bucket's other sets, for an object set 'docs' still backs " +
-          "keeper.mov with; the delete it fed took that file from the other " +
-          "computer's backups, and its restore then exits 0 without it:\n" +
+          "keeper.mov with:\n" +
           report,
       );
     },
@@ -165,16 +183,12 @@ describe("adversarial read of find's dedup warning (#514)", () => {
           `${snapshot}.tsv.gz`,
         ),
       );
-      assert.ok(
-        await fake.peekBytes(BUCKET, `snapshots/docs/${snapshot}.tsv.gz`),
-        "control: the bucket still has the snapshot that references the object",
-      );
 
       const report = renderFind(await find(["raw.mov"], { set: "photos" }));
 
       assert.match(
         report,
-        /docs/,
+        /'docs'/,
         "find --set photos showed no warning for an object the bucket's " +
           "snapshot of attached set 'docs' still references:\n" +
           report,

@@ -7,10 +7,9 @@ import { describe, it } from "node:test";
 import { Readable } from "node:stream";
 import { writeFileAtomic } from "./atomic-file.mjs";
 
-// Adversarial read of #527. An overwritten file keeps its permission bits, but
-// the file that carries them is a new one: its group is the restoring user's
-// own (or the folder's, where that is set-group-ID), not the group the bits
-// were given to.
+// An overwritten file keeps its permission bits, but the file that carries them
+// is a new one: its group is the restoring user's own (or the folder's, where
+// that is set-group-ID), not the group the bits were given to.
 //
 // Under the system temp folder, not test/: on WSL the checkout is a Windows
 // drive, which holds neither modes nor groups.
@@ -29,16 +28,26 @@ describe("writeFileAtomic over a file shared with a group", () => {
         shared === undefined ? "needs a POSIX user in a second group" : false,
       todo: "proposals/bugs.md: an overwritten file keeps its group's permission bits but not its group",
     },
-    async () => {
+    async (t) => {
       await using dir = await mkdtempDisposable(join(tmpdir(), "s3cab-group-"));
       const dest = join(dir.path, "shared.txt");
       writeFileSync(dest, "old");
-      chownSync(dest, -1, /** @type {number} */ (shared));
+      try {
+        chownSync(dest, -1, /** @type {number} */ (shared));
+      } catch {
+        // A folder that refuses a group change; the check below skips.
+      }
       chmodSync(dest, 0o640);
       const before = lstatSync(dest);
-      // The state the defect needs: the folder doesn't hand its group on.
-      assert.equal(lstatSync(dir.path).mode & 0o2000, 0);
-      assert.equal(before.gid, shared);
+      // The state the defect needs: the file is the second group's, and the
+      // folder doesn't hand its own group on.
+      const handsGroupOn = (lstatSync(dir.path).mode & 0o2000) !== 0;
+      if (before.gid !== shared || handsGroupOn) {
+        t.skip(
+          "needs a temp folder that takes a group change and isn't set-group-ID",
+        );
+        return;
+      }
 
       await writeFileAtomic(dest, Readable.from(["new"]));
 
