@@ -56,7 +56,13 @@ function runExe(...args) {
 function runWithHome(home, ...args) {
   return spawnSync(process.execPath, [CLI, ...args], {
     encoding: "utf8",
-    env: { ...process.env, HOME: home, USERPROFILE: home },
+    // An exported S3CAB_HOME would beat HOME; undefined leaves it out.
+    env: {
+      ...process.env,
+      HOME: home,
+      USERPROFILE: home,
+      S3CAB_HOME: undefined,
+    },
   });
 }
 
@@ -398,7 +404,12 @@ describe("cli (e2e)", () => {
       [CLI, "provider", "--keys", "photos"],
       {
         encoding: "utf8",
-        env: { ...process.env, HOME: home, USERPROFILE: home },
+        env: {
+          ...process.env,
+          HOME: home,
+          USERPROFILE: home,
+          S3CAB_HOME: undefined,
+        },
         input: "AKIAEXAMPLE\nsooper-secret\n",
       },
     );
