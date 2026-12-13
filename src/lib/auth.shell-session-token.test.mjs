@@ -28,6 +28,8 @@ beforeEach(() => {
       delete process.env[name];
     }
   }
+  // The shell's Roles Anywhere marker: see resolveCredentials.
+  delete process.env.S3CAB_RA;
   mock.method(console, "warn", () => {});
 });
 afterEach(() => {
