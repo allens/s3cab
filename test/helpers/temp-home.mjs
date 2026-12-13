@@ -20,3 +20,18 @@ export function useTempHome(root) {
   process.env.S3CAB_HOME = join(home, ".s3cab");
   return home;
 }
+
+/**
+ * The environment for a child s3cab run in `home`: the OS home moved there
+ * (`USERPROFILE` on Windows, `HOME` elsewhere), and an exported `S3CAB_HOME`,
+ * which would beat both, left out. `undefined`, not `""`: `s3cabDir` takes any
+ * string, and spawn drops an undefined entry.
+ * @param {string} home
+ * @returns {NodeJS.ProcessEnv}
+ */
+export const homeEnv = (home) => ({
+  ...process.env,
+  HOME: home,
+  USERPROFILE: home,
+  S3CAB_HOME: undefined,
+});
