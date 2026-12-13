@@ -705,6 +705,7 @@ describe("provider (show)", () => {
     "AWS_PROFILE",
     "AWS_ENDPOINT_URL_S3",
     "AWS_ENDPOINT_URL",
+    "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
     "AWS_ACCESS_KEY_ID",
   ];
 

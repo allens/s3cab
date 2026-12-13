@@ -82,6 +82,7 @@ describe("a 404 that isn't the store's own, at the name-keyed readers", () => {
     delete process.env.AWS_PROFILE;
     delete process.env.AWS_SESSION_TOKEN;
     delete process.env.S3CAB_RA;
+    delete process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS;
     process.env.AWS_ENDPOINT_URL_S3 = `http://127.0.0.1:${port}`;
     process.env.AWS_ACCESS_KEY_ID = "test";
     process.env.AWS_SECRET_ACCESS_KEY = "test";

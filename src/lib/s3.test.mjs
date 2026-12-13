@@ -93,7 +93,11 @@ const amzHeaders = (request) =>
     .map((h) => h.toLowerCase())
     .filter((h) => h.startsWith("x-amz-"));
 
-const ENDPOINT_VARS = ["AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"];
+const ENDPOINT_VARS = [
+  "AWS_ENDPOINT_URL_S3",
+  "AWS_ENDPOINT_URL",
+  "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
+];
 
 /** @type {Record<string, string | undefined>} */
 let savedEnv;
@@ -413,12 +417,8 @@ describe("clientConfig connection reuse", () => {
 // internal hook, so these are what catch an SDK update that moves it: s3cab
 // would otherwise take every endpoint for AWS.
 describe("customEndpoint", () => {
-  /** The SDK's other endpoint inputs; the file-wide hooks clear the two URLs. */
-  const CONFIG_VARS = [
-    "AWS_CONFIG_FILE",
-    "AWS_PROFILE",
-    "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
-  ];
+  /** The SDK's other endpoint inputs; the file-wide hooks clear `ENDPOINT_VARS`. */
+  const CONFIG_VARS = ["AWS_CONFIG_FILE", "AWS_PROFILE"];
   /** @type {Record<string, string | undefined>} */
   let saved;
   /** @type {string} */
