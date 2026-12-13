@@ -637,9 +637,9 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   backup sets yet", so there `setup` is also the only road to `forget`. Model tier, Windows 11
   and WSL2.
 - **A set's `AWS_ENDPOINT_URL` loses to an `AWS_ENDPOINT_URL_S3` exported in the shell** (read
-  of set holding; beside the entry on s3cab and its S3 library disagreeing). `applyEnv` in
-  `src/lib/env.mjs` lays the set's `env` over the shell one variable at a time, and
-  `customEndpoint` reads `AWS_ENDPOINT_URL_S3` first. So a set whose `env` names its endpoint
+  of set holding). `applyEnv` in `src/lib/env.mjs` lays the set's `env` over the shell one
+  variable at a time, and the S3 library, which `customEndpoint` in `src/lib/s3.mjs` asks, takes
+  `AWS_ENDPOINT_URL_S3` first. So a set whose `env` names its endpoint
   by the general variable is sent to the shell's endpoint, signed with the set's own keys,
   while `provider` and `list` show the set's (`readProviderConfig` reads the file alone).
   `provider --endpoint` writes the `_S3` spelling, so only a hand-written line gets here. What
