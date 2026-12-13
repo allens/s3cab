@@ -77,6 +77,8 @@ export async function aws(name, options = {}) {
     return `A custom S3 endpoint is set (${endpoint}), so this backup destination
 isn't on AWS — and 's3cab aws' generates an AWS CloudFormation template
 (bucket, IAM policy, IAM user) that S3-compatible providers can't use.
+(The endpoint comes from AWS_ENDPOINT_URL_S3, AWS_ENDPOINT_URL or an
+endpoint_url in ~/.aws/config: remove it there if this bucket is on AWS.)
 
 For the provider-neutral setup steps (Cloudflare R2, Backblaze B2,
 Wasabi, …), run:

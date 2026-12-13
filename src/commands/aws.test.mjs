@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -112,6 +112,18 @@ describe("aws routing", () => {
     const out = await aws("my-backups");
     assert.match(out, /custom S3 endpoint is set \(https:\/\/acct\.r2/);
     assert.match(out, /s3cab help provider/);
+    assert.doesNotMatch(out, /cloudformation/);
+  });
+
+  it("redirects for an endpoint_url in the AWS config file, naming where it comes from", async () => {
+    process.env.AWS_CONFIG_FILE = join(tmpHomeRoot, "aws-config");
+    writeFileSync(
+      process.env.AWS_CONFIG_FILE,
+      "[default]\nendpoint_url = https://config.example.test\n",
+    );
+    const out = await aws("my-backups");
+    assert.match(out, /custom S3 endpoint is set \(https:\/\/config\.example/);
+    assert.match(out, /endpoint_url in ~\/\.aws\/config/);
     assert.doesNotMatch(out, /cloudformation/);
   });
 
