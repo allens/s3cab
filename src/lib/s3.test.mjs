@@ -1347,7 +1347,7 @@ const discard = () =>
   });
 
 /** Env this suite owns; saved and restored so the request-shaping suites stay clean. */
-const AWS_VARS = [
+const SUITE_ENV = [
   "AWS_ACCESS_KEY_ID",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",
@@ -1553,7 +1553,7 @@ describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)",
 
   beforeEach(() => {
     savedEnv = {};
-    for (const v of AWS_VARS) {
+    for (const v of SUITE_ENV) {
       savedEnv[v] = process.env[v];
     }
     const { port } = /** @type {AddressInfo} */ (server.address());
@@ -1564,7 +1564,7 @@ describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)",
     process.env.AWS_SECRET_ACCESS_KEY = "test";
     delete process.env.AWS_SESSION_TOKEN;
     delete process.env.AWS_PROFILE; // static env creds must beat any host profile
-    delete process.env.S3CAB_RA; // and a Roles Anywhere sign-in the shell asks for
+    delete process.env.S3CAB_RA; // the shell's Roles Anywhere marker: see resolveCredentials
     process.env.AWS_REGION = "us-east-1";
     seen = [];
     conditions = new Map();
@@ -1581,7 +1581,7 @@ describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)",
   });
 
   afterEach(() => {
-    for (const v of AWS_VARS) {
+    for (const v of SUITE_ENV) {
       if (savedEnv[v] === undefined) {
         delete process.env[v];
       } else {
