@@ -646,6 +646,14 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   follows is the entry on a holder's pair deleted when the endpoint changes; where the other
   endpoint holds a copy of the bucket, the backup would land there and report success (not
   run). Windows 11 and WSL2.
+- **`provider` shows and guards only the endpoint a set's own file names** (review of
+  [#545](https://github.com/allens/s3cab/pull/545)). `readProviderConfig` in
+  `src/lib/provider.mjs` reads the set's `env` alone, but requests go wherever the S3 library
+  resolves, `endpoint_url` in `~/.aws/config` included (`customEndpoint` in `src/lib/s3.mjs`).
+  So a set whose `AWS_PROFILE` names a profile with an `endpoint_url` shows no endpoint in
+  `provider`, while `backup` writes `@SET ENDPOINT` for it. And `provider --roles-anywhere`
+  refuses a custom endpoint only when the set's file names one: with `[default]` pointed at R2,
+  the next backup signs with Roles Anywhere credentials and sends them to R2. Not run.
 - **A `claim` file with no pair in it holds a set whose marker names no holder** (read of set
   holding). `parseInfo` in `src/lib/set-marker.mjs` reads a missing `OWNER` or `CLAIMED` as
   empty and `holding` compares the texts, so an empty `claim`, as a stop part-way through
