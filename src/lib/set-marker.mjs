@@ -168,19 +168,24 @@ export async function writeRemoteInfo(bucket, set, info) {
 
 /**
  * The pair this machine stored when it claimed the set, or `undefined` when it
- * doesn't hold it.
+ * keeps none: no `claim` file, or one with an empty `OWNER` or `CLAIMED`, as a
+ * stop part-way through `writeClaim` leaves it. Such a file would otherwise
+ * match a marker with neither line.
  * @param {string} claimPath - The set's `claim` file
  * @returns {SetInfo | undefined}
  */
 export function readClaim(claimPath) {
+  let text;
   try {
-    return parseInfo(readFileSync(claimPath, "utf8"));
+    text = readFileSync(claimPath, "utf8");
   } catch (error) {
     if (isENOENT(error)) {
       return undefined;
     }
     throw error;
   }
+  const claim = parseInfo(text);
+  return claim.owner && claim.claimed ? claim : undefined;
 }
 
 /**

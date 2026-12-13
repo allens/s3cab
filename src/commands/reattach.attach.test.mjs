@@ -118,6 +118,18 @@ describe("reattach", () => {
     assert.equal(result.held, false);
   });
 
+  it("attaches a set only s3cab's config copy names, so takeover and forget can reach it", async () => {
+    await using dir = await mkTmpDir();
+    useTempHome(dir.path);
+    remoteSnapshots = [];
+    texts.set("s3://b/.s3cab/sets/photos/dirs.txt", "D:\\Photos\n");
+
+    const result = await reattach("photos", [], { bucket: "b" });
+
+    assert.equal(result.set, "photos");
+    assert.equal(result.held, false);
+  });
+
   it("names the sets the bucket does hold when it has no such set", async () => {
     await using dir = await mkTmpDir();
     useTempHome(dir.path);

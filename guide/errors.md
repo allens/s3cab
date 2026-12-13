@@ -142,6 +142,16 @@ set with another name. See [what a set backs up](backup.md#what-a-set-backs-up).
 The bucket already has a set with that name, made from this machine or another. If it's yours,
 attach it with `reattach`, as the message shows. If it's a different set, pick another name.
 
+### Backup set '…' already exists in bucket '…', but its snapshots are gone, removed outside s3cab.
+
+Something other than s3cab removed the set's snapshots, such as a lifecycle rule or a delete in
+the provider's console, and s3cab's copy of the set's settings still names it. Taking the name
+for a new set would let `cleanup` delete everything only the lost snapshots referenced. If the
+machine that held the set still has them, upload them again from there. Otherwise retire the
+set from any machine: `takeover` it with `--bucket`, then run `forget` at a terminal, which asks
+before taking the set out. Both are in the message. See
+[the safety rules](maintenance.md#the-safety-rules).
+
 ### No backup set '…' in bucket '…'.
 
 `reattach` found no set with that name in the bucket. The message lists the sets it does hold;
@@ -461,8 +471,9 @@ The set is in the bucket, but none of its snapshots are, and the bucket can't sa
 were lost or never taken. On the machine that holds the set, run `takeover` first, in case its
 marker went with the snapshots. Then, if they were lost, upload each again with
 `upload --snapshot`; if the set was never backed up, run `backup`. Retiring a set on purpose is
-forgetting its last snapshot, which takes it out of the bucket. See
-[the safety rules](maintenance.md#the-safety-rules).
+forgetting its last snapshot, which takes it out of the bucket. A set with none left is retired
+from any machine by `takeover` with `--bucket`, then `forget` at a terminal, as the message
+shows. See [the safety rules](maintenance.md#the-safety-rules).
 
 ## Using a command
 

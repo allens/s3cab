@@ -424,6 +424,11 @@ describe("cleanup command", () => {
       said,
       /A real run would refuse to delete: backup set 'old' has no snapshots[\s\S]*s3cab takeover old/,
     );
+    // Retiring it works from any machine, so the bucket is named.
+    assert.match(
+      said,
+      /retire it[^\n]*\n {2}s3cab takeover old --bucket b\n {2}s3cab forget --set old <snapshot>$/,
+    );
     assert.doesNotMatch(said, /Re-run without --dry-run/);
   });
 

@@ -281,6 +281,9 @@ export async function forget(snapshots = [], options = {}) {
     }
   }
 
+  // Again, as `backup` checks before its upload: a takeover elsewhere during
+  // the scan or the prompt makes these the new holder's snapshots.
+  await assertHeld(set.bucket, set.name, set.claimPath);
   for (const name of snapshots) {
     await deleteRemoteSnapshot(set.bucket, set.name, name);
   }
@@ -399,6 +402,7 @@ async function takeOut(set) {
       if (left.length > 0) {
         return { left };
       }
+      await assertHeld(set.bucket, set.name, set.claimPath);
       return { stray: await removeRemoteSet(set.bucket, set.name) };
     },
   );

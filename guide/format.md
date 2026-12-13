@@ -183,6 +183,11 @@ The rules for writers:
   - A set with neither is new, even one a machine held before and still keeps a pair for,
     and claiming it is a new claim. s3cab claims only when a set is set up or taken over,
     so its backup of such a set is refused, and names `s3cab takeover`.
+  - s3cab's `setup` also refuses a name its copy of a set's config under `.s3cab/` still
+    names. That copy is all that names a set whose `snapshots/<set>` keys all went, and
+    every clean-up [refuses](#deleting) over such a set: a new set of that name would end
+    the refusal, and the clean-up would delete what the lost snapshots referenced.
+    `s3cab takeover` reaches the set, so any machine can retire it.
   - Claim whenever you like before the first snapshot's upload, though a name refused
     before the walk saves a run that would only be refused at its end. A tool with no
     set-up step claims in its first backup, once the [upload lock](#locks) naming the set
@@ -199,7 +204,9 @@ The rules for writers:
   read `<set>.info`, and refuse unless its `OWNER` and `CLAIMED` each match, as text, the
   pair you wrote when you claimed. Never work the pair out again: a renamed machine would
   lock its own holder out. With no `.info` there, refuse too: the set has no holder until
-  one takes it over. Where you keep the pair is your tool's choice, but a set's name says
+  one takes it over. A missing or empty `OWNER` or `CLAIMED`, in the `.info` or in the pair
+  you kept, matches nothing, so a pair cut short as it was written can't match a `.info`
+  with neither line. Where you keep the pair is your tool's choice, but a set's name says
   nothing without its bucket, nor a bucket's name without its endpoint, since two providers
   can each have a bucket of that name: key it by all three. The endpoint's part is empty
   when none is set, and compared as text, so the same store spelled another way, AWS's own
@@ -217,7 +224,8 @@ The rules for writers:
   the new `CLAIMED` when it is missing or empty. s3cab rewrites it with a plain PUT, not a
   conditional one, of those three lines alone, so any other line is gone: keeping one is
   your tool's choice. A set with no `.info` is taken over by creating one with a
-  conditional PUT, `CREATED` equal to `CLAIMED`.
+  conditional PUT, `CREATED` equal to `CLAIMED`. s3cab takes over a set it already holds the
+  same way, with a new `CLAIMED`, so a copy of its pair elsewhere stops matching.
 - **Retiring a set** takes it out of the bucket with its last snapshot, so that nothing
   counts it any more as a set whose snapshots were lost. s3cab's `forget` does it:
   - under a [delete lock](#locks), and only while no upload lock's `SET` names the set,
@@ -241,7 +249,8 @@ Three gaps are known, and left open:
   snapshot's `START` but earlier than its upload is normal where a tool claims in its first
   backup.
 - The pair is a token, so it travels with copied state: a machine cloned after the claim,
-  or a home folder restored onto a new machine. Both copies pass the check.
+  or a home folder restored onto a new machine. Both copies pass the check until one of
+  them takes the set over.
 
 This is a rule for tools that follow this spec, not a lock: anyone holding the bucket's
 write keys can ignore it.
@@ -2023,7 +2032,8 @@ the `.`.
   folder under `snapshots/`. A set [retired](#who-holds-a-set) on purpose has left the
   bucket, and doesn't count. s3cab also counts a set from its copy of the set's config under
   `.s3cab/`, which only s3cab writes or deletes, so a set another tool retires still stops
-  s3cab's clean-up until `s3cab forget <set>` takes it out.
+  s3cab's clean-up until `s3cab takeover` and then `s3cab forget` take it out, on any
+  machine.
 - Retire a set only under a delete lock, and only once a listing of `snapshots/<set>/` made
   under the lock finds no snapshot. Delete its `.info` last. Of the upload locks still
   alive, refuse only on one whose `SET` names the set: retiring is the one delete that goes

@@ -1,7 +1,12 @@
 import { loadSet } from "./env.mjs";
 import { ParseArgsError } from "./error.mjs";
 import { downloadRemoteSnapshots, listRemoteSnapshots } from "./remote.mjs";
-import { holding, listRemoteSets, readRemoteInfo } from "./set-marker.mjs";
+import {
+  holding,
+  listConfiguredSets,
+  listRemoteSets,
+  readRemoteInfo,
+} from "./set-marker.mjs";
 import { listSets, writeSet } from "./sets.mjs";
 
 /** @import { BackupSet } from "./sets.mjs" */
@@ -11,8 +16,8 @@ import { listSets, writeSet } from "./sets.mjs";
  * Attach a set from its bucket, or refresh the one already attached: the step
  * `reattach` and `takeover` share (ADR-0108). It pulls the snapshots this
  * machine lacks and nothing else: no config comes down and no marker is
- * written, and a set with neither a marker nor s3cab's config attaches all the
- * same, so s3cab can restore a set another client wrote.
+ * written. A set is in the bucket if it has a marker, snapshots or s3cab's
+ * config copy: a set another client wrote attaches with snapshots alone.
  * @param {string} name - The set's name
  * @param {string} [bucket] - The bucket holding it: required to attach, and
  *   when given to a refresh, must be the bucket the set is attached from
@@ -48,7 +53,12 @@ export async function attachSet(name, bucket) {
     if (!info) {
       const snapshots = await listRemoteSnapshots(bucket, name);
       if (snapshots.length === 0) {
-        throw await noSuchSetError(name, bucket);
+        // Nothing but s3cab's config copy names a set whose `snapshots/<set>`
+        // keys all went; `takeover` must still reach it, so `forget` can.
+        const configured = await listConfiguredSets(bucket);
+        if (!configured.has(name)) {
+          throw await noSuchSetError(name, bucket);
+        }
       }
     }
     set = writeSet(name, { bucket });

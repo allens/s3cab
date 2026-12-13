@@ -151,7 +151,7 @@ export async function cleanup(bucket, options = {}) {
     console.warn(
       plan.emptySets.length > 0
         ? `Dry run — nothing deleted. ` +
-            emptySetsMessage(plan.emptySets, { dryRun: true })
+            emptySetsMessage(plan.emptySets, bucket, { dryRun: true })
         : orphanHashes.length > 0
           ? `Dry run — nothing deleted. Re-run without --dry-run to reclaim ` +
             `(add --force when there's no terminal).`
@@ -200,7 +200,7 @@ export async function cleanup(bucket, options = {}) {
     );
   }
   if (plan.emptySets.length > 0) {
-    throw new Error(emptySetsMessage(plan.emptySets));
+    throw new Error(emptySetsMessage(plan.emptySets, bucket));
   }
 
   // Confirm on a TTY unless --force; a non-interactive run reached here only via

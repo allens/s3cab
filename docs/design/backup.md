@@ -165,7 +165,8 @@ let `list`/`compare` run offline afterwards
 from `.s3cab/sets/<set>/` wherever this machine has no file of its own, then rewrites `OWNER`
 and `CLAIMED`, keeping `CREATED`, or creates the marker if the set has none. No prompt: it
 deletes nothing, the old holder can take the set back the same way, and the output names the
-machine it took over from. On a set it already holds it does nothing.
+machine it took over from. On a set it already holds it claims again, with a new `CLAIMED`, so a
+copy of its `claim` on a cloned machine or a restored home stops matching.
 
 This machine keeps the `OWNER` and `CLAIMED` it wrote in `~/.s3cab/sets/<set>/claim`. `backup`,
 `upload --snapshot` and `forget` refuse a set whose marker no longer matches it, naming

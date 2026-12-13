@@ -248,8 +248,9 @@ and CLAIMED with a plain PUT, or a conditional `putText` when the set has no `.i
 
 ### `setup`
 
-Local-exists check → LIST `snapshots/<set>/`, refusing if it isn't empty → `claimRemoteSet`, a
-conditional `putText` **[atomic]**, first writer wins and the loser gets a loud collision error.
+Local-exists check → LIST `snapshots/<set>/`, refusing if it isn't empty → LIST `.s3cab/sets/`,
+refusing if it names the set → `claimRemoteSet`, a conditional `putText` **[atomic]**, first
+writer wins and the loser gets a loud collision error.
 
 ## The atomic gates, in one list
 
