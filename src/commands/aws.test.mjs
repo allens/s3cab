@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -19,6 +19,9 @@ import { useTempHome } from "../../test/helpers/temp-home.mjs";
 const ENV_VARS = [
   "AWS_ENDPOINT_URL_S3",
   "AWS_ENDPOINT_URL",
+  "AWS_CONFIG_FILE",
+  "AWS_PROFILE",
+  "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
   "AWS_REGION",
   "AWS_DEFAULT_REGION",
   "S3CAB_HOME",
@@ -39,6 +42,8 @@ beforeEach(() => {
   // should touch the real ~/.s3cab. (useTempHome sets S3CAB_HOME, restored above.)
   tmpHomeRoot = mkdtempSync(join(tmpdir(), "s3cab-aws-"));
   useTempHome(tmpHomeRoot);
+  // The SDK takes an endpoint from ~/.aws/config too, so not this machine's.
+  process.env.AWS_CONFIG_FILE = join(tmpHomeRoot, "no-aws-config");
 });
 afterEach(() => {
   rmSync(tmpHomeRoot, { recursive: true, force: true });
@@ -107,6 +112,18 @@ describe("aws routing", () => {
     const out = await aws("my-backups");
     assert.match(out, /custom S3 endpoint is set \(https:\/\/acct\.r2/);
     assert.match(out, /s3cab help provider/);
+    assert.doesNotMatch(out, /cloudformation/);
+  });
+
+  it("redirects for an endpoint_url in the AWS config file, naming where it comes from", async () => {
+    process.env.AWS_CONFIG_FILE = join(tmpHomeRoot, "aws-config");
+    writeFileSync(
+      process.env.AWS_CONFIG_FILE,
+      "[default]\nendpoint_url = https://config.example.test\n",
+    );
+    const out = await aws("my-backups");
+    assert.match(out, /custom S3 endpoint is set \(https:\/\/config\.example/);
+    assert.match(out, /endpoint_url in ~\/\.aws\/config/);
     assert.doesNotMatch(out, /cloudformation/);
   });
 

@@ -1741,10 +1741,7 @@ the `.`.
   was given, wherever it took it from: `AWS_ENDPOINT_URL_S3`, `AWS_ENDPOINT_URL`, or
   `endpoint_url` in the shared config file (`~/.aws/config`). Ask the library which endpoint
   it will use rather than reading the variables yourself, so `@SET ENDPOINT`, the storage
-  class and the kept pair's key follow where the requests really go. s3cab reads only the two
-  variables today, the first that is set even when it is empty, so an endpoint from the
-  config file, or an `AWS_ENDPOINT_URL` behind an empty `AWS_ENDPOINT_URL_S3`, is missed: a
-  known defect.
+  class and the kept pair's key follow where the requests really go.
 - **Rounding a modification time.** A floating-point count of seconds can't hold every
   NTFS tick, so rounding it to the millisecond can put a near-tie on the wrong side. Round
   the integer nanosecond count, and not with Python's `round()`, which takes a tie to the

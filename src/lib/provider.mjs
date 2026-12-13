@@ -1,7 +1,6 @@
 import { isIPv4 } from "node:net";
 import { listProfiles } from "./auth.mjs";
 import { envLine } from "./env-file.mjs";
-import { customEndpoint } from "./env.mjs";
 import { ParseArgsError } from "./error.mjs";
 import { promptHidden, promptLine, stdinLines } from "./prompt.mjs";
 import {
@@ -289,7 +288,9 @@ export async function gatherProviderConfig({
 export function readProviderConfig(values) {
   return {
     profile: values.AWS_PROFILE,
-    endpoint: customEndpoint(values),
+    // This bag's own setting, so not s3.mjs's `customEndpoint`, which asks the
+    // SDK about the whole environment. `||`: the SDK skips an empty variable.
+    endpoint: values.AWS_ENDPOINT_URL_S3 || values.AWS_ENDPOINT_URL,
     region: values.AWS_REGION,
     keyId: values.AWS_ACCESS_KEY_ID,
     rolesAnywhere: isRolesAnywhereMode(values),

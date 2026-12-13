@@ -71,8 +71,10 @@ Each snapshot records a few of these settings for whoever reads it later:
 - `@CLIENT HOME` is the home it was taken from, so the set's folder and the snapshot's own
   path follow from it and the names.
 - `@SET BUCKET` is the set's `S3CAB_BUCKET`, as `s3://<bucket>`.
-- `@SET ENDPOINT` is its endpoint, when it has one: `AWS_ENDPOINT_URL_S3`, else
-  `AWS_ENDPOINT_URL`.
+- `@SET ENDPOINT` is the endpoint s3cab sends its requests to, when there is one:
+  `AWS_ENDPOINT_URL_S3`, else `AWS_ENDPOINT_URL`, else `endpoint_url` in your `~/.aws/config`
+  profile. An empty variable counts as unset, and `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true`
+  turns all three off.
 
 ### Its copy in the bucket
 

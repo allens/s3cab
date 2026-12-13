@@ -446,6 +446,7 @@ describe("cli (e2e)", () => {
           AWS_PROFILE: "work",
           AWS_ENDPOINT_URL: "http://127.0.0.1:1",
           AWS_ENDPOINT_URL_S3: "http://127.0.0.1:1", // wins if inherited
+          AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: undefined,
           AWS_REGION: "us-east-1",
           AWS_MAX_ATTEMPTS: "1",
           AWS_ACCESS_KEY_ID: "test",
@@ -490,6 +491,7 @@ describe("cli (e2e)", () => {
             AWS_PROFILE: "", // a set profile would win over the keys below
             AWS_ENDPOINT_URL: endpoint,
             AWS_ENDPOINT_URL_S3: endpoint, // wins if inherited
+            AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: undefined,
             AWS_REGION: "us-east-1",
             AWS_MAX_ATTEMPTS: "1",
             AWS_ACCESS_KEY_ID: "ASIAEXAMPLE",

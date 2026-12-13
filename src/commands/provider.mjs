@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { listProfiles } from "../lib/auth.mjs";
 import { removeEnvKey, updateEnvFile } from "../lib/env-file.mjs";
-import { customEndpoint, parseEnvFile } from "../lib/env.mjs";
+import { parseEnvFile } from "../lib/env.mjs";
 import { tildeify } from "../lib/home.mjs";
 import { ParseArgsError } from "../lib/error.mjs";
 import {
@@ -12,6 +12,7 @@ import {
   settingKeys,
 } from "../lib/provider.mjs";
 import { isRolesAnywhereMode } from "../lib/roles-anywhere.mjs";
+import { customEndpoint } from "../lib/s3.mjs";
 import { NO_SETS_MESSAGE, listSets, resolveSet } from "../lib/sets.mjs";
 import { shellCommand } from "../lib/style.mjs";
 
@@ -110,12 +111,13 @@ async function describeScope(scope, { withShellNote = true } = {}) {
   const { profile, endpoint, region, keyId, rolesAnywhere } =
     readProviderConfig(parseEnvFile(path));
   if (!profile && !endpoint && !region && !keyId && !rolesAnywhere) {
+    const note = withShellNote ? await shellNote() : "";
     return {
       ambient: true,
       text:
         `No provider settings for ${phrase} — it uses your ambient AWS setup.\n` +
         `Give this set its own with:\n` +
-        `  s3cab provider --profile <name> ${scope.name}${withShellNote ? shellNote() : ""}`,
+        `  s3cab provider --profile <name> ${scope.name}${note}`,
     };
   }
   const where = `   (${tildeify(path)})`;
@@ -165,24 +167,26 @@ async function describeAllSets() {
   );
   // The shell-env note is global, not per-set, so emit it once (not once per
   // ambient set) — and only when some set actually relies on the ambient setup.
-  const note = results.some((r) => r.ambient) ? shellNote() : "";
+  const note = results.some((r) => r.ambient) ? await shellNote() : "";
   return results.map((r) => r.text).join("\n\n") + note;
 }
 
 /**
- * A trailing note for a set's "nothing configured" answer when the *shell
- * environment* nonetheless carries auth — without it, a user whose backups work
- * fine off shell `AWS_*` vars reads "no provider settings" as broken. Only
- * shell-origin values can appear here: `describeScope` reads the set file's own
- * values (`parseEnvFile`), and this command never applies the set layer. An empty
- * `AWS_PROFILE` counts as none (as `authNotice` treats it).
+ * A trailing note for a set's "nothing configured" answer when the *ambient*
+ * setup nonetheless carries auth — without it, a user whose backups work fine
+ * off shell `AWS_*` vars, or an endpoint in `~/.aws/config`, reads "no provider
+ * settings" as broken. No set's values can appear here: `describeScope` reads
+ * the set file's own values (`parseEnvFile`), and this command never applies
+ * the set layer. An empty `AWS_PROFILE` counts as none (as `authNotice` treats
+ * it).
+ * @returns {Promise<string>}
  */
-function shellNote() {
+async function shellNote() {
   const vars = [];
   if (process.env.AWS_PROFILE) {
     vars.push(`AWS_PROFILE=${process.env.AWS_PROFILE}`);
   }
-  const endpoint = customEndpoint();
+  const endpoint = await customEndpoint();
   if (endpoint) {
     vars.push(`an endpoint (${endpoint})`);
   }
@@ -192,7 +196,7 @@ function shellNote() {
   if (vars.length === 0) {
     return "";
   }
-  return `\n(Your shell environment sets ${vars.join(", ")} — s3cab uses that
+  return `\n(Your ambient AWS setup sets ${vars.join(", ")} — s3cab uses that
 unless the set overrides it.)`;
 }
 
@@ -286,7 +290,7 @@ export async function provider(setName, options = {}) {
   // pointed at a custom S3 endpoint. Fail fast with the exact fix (ADR-0030),
   // before prompting or writing anything.
   const current = parseEnvFile(scope.path);
-  const setEndpoint = customEndpoint(current);
+  const { endpoint: setEndpoint } = readProviderConfig(current);
   if (rolesAnywhere && setEndpoint) {
     throw new ParseArgsError(
       `Set '${scope.name}' points at a custom S3 endpoint (${setEndpoint}), and\n` +

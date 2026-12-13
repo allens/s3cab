@@ -588,17 +588,6 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   padding only when it ends inside the chunk the stream ended in; otherwise a raw `ABORT_ERR`,
   `ERR_STREAM_PREMATURE_CLOSE` or `ECONNRESET`. Loud, and padded snapshots come only from a block
   or tape copy of a bucket.
-- **s3cab and its S3 library can disagree about whether an endpoint is set** (review of
-  [#525](https://github.com/allens/s3cab/pull/525)). `customEndpoint` in `src/lib/env.mjs`
-  reads `AWS_ENDPOINT_URL_S3 ?? AWS_ENDPOINT_URL`, so an empty `AWS_ENDPOINT_URL_S3` hides a
-  set `AWS_ENDPOINT_URL`, where the SDK skips the empty one; and the SDK also reads
-  `endpoint_url` from the `~/.aws/config` profile, which s3cab never looks at. Then requests
-  go to the provider while s3cab thinks it is on AWS: it sends Glacier Instant Retrieval and
-  `AES256`, which R2 refuses, and a run that gets through writes no `@SET ENDPOINT` row.
-  Unmeasured. Decided: any endpoint the SDK sends to counts as set, as
-  [guide/format.md](../guide/format.md) now says, so the SDK's resolution decides. How s3cab
-  learns it is open: `customEndpoint` can't ask a client, since `clientConfig` calls it to
-  build one, and `provider.mjs` calls it on parsed env files.
 - **A holder's pair is deleted when the endpoint alone changes** (review of
   [#525](https://github.com/allens/s3cab/pull/525)). The pair is kept per set, in
   `~/.s3cab/sets/<set>/claim`, but the endpoint comes from the shell when the set's env names
@@ -648,15 +637,23 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   backup sets yet", so there `setup` is also the only road to `forget`. Model tier, Windows 11
   and WSL2.
 - **A set's `AWS_ENDPOINT_URL` loses to an `AWS_ENDPOINT_URL_S3` exported in the shell** (read
-  of set holding; beside the entry on s3cab and its S3 library disagreeing). `applyEnv` in
-  `src/lib/env.mjs` lays the set's `env` over the shell one variable at a time, and
-  `customEndpoint` reads `AWS_ENDPOINT_URL_S3` first. So a set whose `env` names its endpoint
+  of set holding). `applyEnv` in `src/lib/env.mjs` lays the set's `env` over the shell one
+  variable at a time, and the S3 library, which `customEndpoint` in `src/lib/s3.mjs` asks, takes
+  `AWS_ENDPOINT_URL_S3` first. So a set whose `env` names its endpoint
   by the general variable is sent to the shell's endpoint, signed with the set's own keys,
   while `provider` and `list` show the set's (`readProviderConfig` reads the file alone).
   `provider --endpoint` writes the `_S3` spelling, so only a hand-written line gets here. What
   follows is the entry on a holder's pair deleted when the endpoint changes; where the other
   endpoint holds a copy of the bucket, the backup would land there and report success (not
   run). Windows 11 and WSL2.
+- **`provider` shows and guards only the endpoint a set's own file names** (review of
+  [#545](https://github.com/allens/s3cab/pull/545)). `readProviderConfig` in
+  `src/lib/provider.mjs` reads the set's `env` alone, but requests go wherever the S3 library
+  resolves, `endpoint_url` in `~/.aws/config` included (`customEndpoint` in `src/lib/s3.mjs`).
+  So a set whose `AWS_PROFILE` names a profile with an `endpoint_url` shows no endpoint in
+  `provider`, while `backup` writes `@SET ENDPOINT` for it. And `provider --roles-anywhere`
+  refuses a custom endpoint only when the set's file names one: with `[default]` pointed at R2,
+  the next backup signs with Roles Anywhere credentials and sends them to R2. Not run.
 - **A `claim` file with no pair in it holds a set whose marker names no holder** (read of set
   holding). `parseInfo` in `src/lib/set-marker.mjs` reads a missing `OWNER` or `CLAIMED` as
   empty and `holding` compares the texts, so an empty `claim`, as a stop part-way through
