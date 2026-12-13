@@ -16,6 +16,7 @@ import {
 import {
   bucketVersioning,
   clientConfig,
+  customEndpoint,
   deleteObject,
   getStream,
   objectExists,
@@ -32,6 +33,8 @@ import { bucket } from "../helpers/integration.mjs";
 // HEAD skip means what we think, that parts-in-flight are invisible to HEAD —
 // so those live here. Everything under a unique content-addressed key, deleted
 // in teardown, mirroring upload.test.mjs's hygiene.
+
+const endpoint = await customEndpoint();
 
 /** Must match s3.mjs's private `partSize` — the multipart threshold. */
 const PART_SIZE = 16 * 1024 * 1024;
@@ -112,7 +115,7 @@ describe("putFile multipart (real bucket)", () => {
       .update(Buffer.concat([smallContent, Buffer.from("stale")]))
       .digest("hex");
     const uri = `s3://${bucket}/objects/${recorded}`;
-    const client = new S3Client(clientConfig());
+    const client = new S3Client(clientConfig(endpoint));
     try {
       for (const sent of [smallFile, file]) {
         await assert.rejects(
@@ -156,7 +159,7 @@ describe("putFile multipart (real bucket)", () => {
     // behind. Parts-in-flight must be invisible (HEAD 404s) or a resumed backup
     // would "skip" an object that was never actually stored.
     const uri = `s3://${bucket}/objects/${hash}`;
-    const client = new S3Client(clientConfig());
+    const client = new S3Client(clientConfig(endpoint));
     const { UploadId } = await client.send(
       new CreateMultipartUploadCommand({
         Bucket: bucket,
@@ -203,7 +206,7 @@ describe("putFile multipart (real bucket)", () => {
     writeFileSync(racedFile, raced);
     const Key = `objects/${racedHash}`;
     const uri = `s3://${bucket}/${Key}`;
-    const other = new S3Client(clientConfig());
+    const other = new S3Client(clientConfig(endpoint));
     const send = /** @type {(...args: any[]) => Promise<any>} */ (
       S3Client.prototype.send
     );

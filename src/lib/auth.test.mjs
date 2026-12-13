@@ -352,7 +352,7 @@ describe("noCredentialsError (set-scoped guidance)", () => {
     });
     assert.match(
       error.message,
-      /points at a custom S3 endpoint\s+\(https:\/\/acct\.r2\.cloudflarestorage\.com\)/,
+      /sends its requests to a custom S3 endpoint\s+\(https:\/\/acct\.r2\.cloudflarestorage\.com\)/,
     );
     assert.match(error.message, /s3cab provider --keys photos/);
     assert.doesNotMatch(error.message, /--profile <name>/);

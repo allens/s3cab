@@ -41,6 +41,7 @@
  *   typeof import("../../src/lib/s3.mjs"),
  *   | "bucketPolicy"
  *   | "bucketVersioning"
+ *   | "customEndpoint"
  *   | "deleteObject"
  *   | "getBytes"
  *   | "getStream"
@@ -92,7 +93,9 @@ export const noSuchKey = (uri) =>
  */
 export function s3Seam(overrides = {}) {
   return {
-    // An empty store: nothing stored, nothing to read, a fresh bucket's settings.
+    // An empty store: nothing stored, nothing to read, a fresh bucket's settings,
+    // on AWS rather than a provider's endpoint.
+    customEndpoint: async () => undefined,
     listObjects: async function* () {},
     bucketVersioning: async () => ({ state: "never-enabled" }),
     getText: async () => undefined,

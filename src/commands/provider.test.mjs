@@ -705,12 +705,14 @@ describe("provider (show)", () => {
     "AWS_PROFILE",
     "AWS_ENDPOINT_URL_S3",
     "AWS_ENDPOINT_URL",
+    "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
     "AWS_ACCESS_KEY_ID",
   ];
 
   it("reports nothing configured for a set, pointing at the set-scoped fix", async () => {
     await using dir = await mkTmpDir();
     useTempHome(dir.path);
+    useAwsConfig(dir.path); // no endpoint_url
     makeSet();
     for (const name of SHELL_VARS) {
       delete process.env[name]; // restored by afterEach
@@ -723,7 +725,7 @@ describe("provider (show)", () => {
       /No provider settings for set 'photos' — it uses your ambient AWS setup/,
     );
     assert.match(out, /s3cab provider --profile <name> photos/); // set-scoped fix
-    assert.doesNotMatch(out, /shell environment/); // nothing ambient to report
+    assert.doesNotMatch(out, /ambient AWS setup sets/); // nothing ambient to report
   });
 
   it("notes shell-environment auth so an empty set doesn't read as broken", async () => {
@@ -731,6 +733,7 @@ describe("provider (show)", () => {
     // alone would then be a false alarm.
     await using dir = await mkTmpDir();
     useTempHome(dir.path);
+    useAwsConfig(dir.path); // no endpoint_url
     makeSet();
     for (const name of SHELL_VARS) {
       delete process.env[name];
@@ -743,9 +746,29 @@ describe("provider (show)", () => {
     assert.match(out, /No provider settings for set 'photos'/);
     assert.match(
       out,
-      /shell environment sets AWS_PROFILE=work, an endpoint \(https:\/\/s3\.example\)/,
+      /ambient AWS setup sets AWS_PROFILE=work, an endpoint \(https:\/\/s3\.example\)/,
     );
     assert.match(out, /unless the set overrides it/);
+  });
+
+  it("notes an endpoint the AWS config file names", async () => {
+    await using dir = await mkTmpDir();
+    useTempHome(dir.path);
+    useAwsConfig(
+      dir.path,
+      "[default]\nendpoint_url = https://config.example\n",
+    );
+    makeSet();
+    for (const name of SHELL_VARS) {
+      delete process.env[name];
+    }
+
+    const out = await provider("photos", {});
+
+    assert.match(
+      out,
+      /ambient AWS setup sets an endpoint \(https:\/\/config\.example\)/,
+    );
   });
 
   it("reports profile, endpoint, region, and key presence at a set scope", async () => {
@@ -808,6 +831,7 @@ describe("provider (show)", () => {
   it("emits the shell-environment note once for the summary, not per ambient set", async () => {
     await using dir = await mkTmpDir();
     useTempHome(dir.path);
+    useAwsConfig(dir.path); // no endpoint_url
     makeSet("photos");
     makeSet("docs");
     // Both sets are empty (ambient), and the shell carries auth.
@@ -819,7 +843,7 @@ describe("provider (show)", () => {
     const out = await provider(undefined, {});
 
     // The global note appears exactly once, though two sets rely on ambient.
-    assert.equal((out.match(/shell environment sets/g) ?? []).length, 1);
+    assert.equal((out.match(/ambient AWS setup sets/g) ?? []).length, 1);
   });
 
   it("gives the create-a-set hint when there are no sets", async () => {
