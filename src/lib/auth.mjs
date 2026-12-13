@@ -170,7 +170,7 @@ config — that's why there are no credentials.`,
   if (endpoint) {
     return {
       annotation: "endpoint, no keys",
-      diagnosis: `Set '${set.name}' points at a custom S3 endpoint
+      diagnosis: `Set '${set.name}' sends its requests to a custom S3 endpoint
 (${endpoint}) but has no access keys.`,
       fix: `To fix it, save the provider's access key + secret:
   ${shellCommand(`s3cab provider --keys ${set.name}`)}`,
