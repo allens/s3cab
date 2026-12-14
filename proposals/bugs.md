@@ -367,8 +367,7 @@ record's slot allocation under racing writers, and two compactions with no `dele
 `unlock` removing exactly the ids given. **Suspicions, not run:** `forget` retiring a set just as a
 backup publishes would leave a snapshot with no holder or config; a `cleanup` failing while it
 compacts says nothing of the orphans it already deleted; `delete --wait` counts from its check
-before the wait; `cleanup` on a bucket with objects and no set takes every object for an orphan,
-`upload --file --bucket` seeds included; a store answering 404 twice for a snapshot it holds would
+before the wait; a store answering 404 twice for a snapshot it holds would
 have that snapshot's objects deleted (S3 doesn't); `removeRemoteSet` deletes every key under
 `.s3cab/sets/<set>/`, whatever else might be there.</sub>
 
@@ -462,6 +461,24 @@ pulls from Windows onto Linux is refused for `**\node_modules\`, but `**\*.tmp` 
 escaped `*` and matches nothing; a pulled `dirs.txt` of Windows paths is relative on Linux;
 `assertHeld`'s `rmSync` on a read-only or locked `claim` on Windows throws in place of the
 refusal; `backup ""` falls to the only set. macOS not run.</sub>
+
+<sub>The **read of deletion and verify** (2026-12-14, Claude Fable 5.2, reading `934dcdd3`;
+brief: `delete`, `forget`, `cleanup` or `verify` deleting an object or snapshot a live snapshot
+still needs, deleting or forgetting more than it says, leaving the repository torn, or `verify`
+passing a repository that isn't sound, beside a backup or another machine; read cold, no ADR and
+nothing under `proposals/` until the findings were drafted; unit tests at the commands' lib
+seams on Windows 11, no real bucket) found five, the entries below marked with it, and one more
+route into the fast-clock entry. A sixth it drafted, `forget` after a takeover, was fixed the
+day before in [#547](https://github.com/allens/s3cab/pull/547). **No command deleted an object
+a live snapshot names** while every tool follows the spec. **Held**, read: the upload and delete
+locks, write first and look second on both sides, with `--wait`; cleanup's plan against a
+backup, `upload --snapshot`, `upload --dir`, a second cleanup, a `delete`, a `forget`, and a
+`forget` and a backup reusing the name, each between its scan and its lock; a backup's trust in
+a forgotten, replaced or record-damaged baseline; compaction under crossing compactions and a
+crossing `delete`; a set taken out beside a backup of it; `verify`'s headline against its exit
+code. As documented, so not listed: a snapshot under any key but a dated one directly in its
+folder protects nothing, and two machines with one `user@machine` remove each other's locks.
+The real suite and macOS not run.</sub>
 
 **Open:**
 
@@ -634,7 +651,14 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   file at true time +5; or an old snapshot uploaded after the delete — covers that object for
   good: lost afterwards, `verify` says "deleted … expected, not damage", exit 0, and `restore`
   exits 0 without it (the control at +15 reads `missing`). A `delete` whose DELETE pass fails
-  after its record is written leaves the same shape, a row for a present object. And with such
+  after its record is written leaves the same shape, a row for a present object. So does
+  forgetting the snapshot that ruled a row out, with no clock wrong (read of deletion and
+  verify): delete, back the file up again, forget that newer snapshot, and the row explains
+  the older snapshot's reference again, to an object that is stored
+  (`explainingDeletions` in `src/lib/referenced.mjs` asks only the snapshots in the bucket now;
+  run as a unit test of it with `verifySet`). `restore` asks only the snapshot it restores
+  (`recordFor` in `src/lib/restore.mjs`), so it calls that loss deliberate even while the newer
+  snapshot is there and `verify` calls it missing. And with such
   a row, the object need not be lost: since [#535](https://github.com/allens/s3cab/pull/535)
   `restore` takes any 404 on its fetch for a miss, so a proxy's 404 page for an object the
   bucket holds restores nothing, reports the file deleted on purpose and exits 0, where it
@@ -716,6 +740,44 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   link: one to `\??\Volume{GUID}` it reads again as a plain folder. Each file under the mount
   lands on the mounted volume, exit 0. From libuv's source, unmeasured: mounting a volume
   needs an administrator.
+- **`cleanup --force` deletes every object in a bucket that names no set** (read of deletion
+  and verify). `planCleanup` in `src/lib/cleanup.mjs` refuses over a set with no snapshots only
+  while a marker, a folder or s3cab's config copy still names the set. Once everything under
+  `snapshots/` and `.s3cab/` is gone and `objects/` isn't, as a lifecycle rule on the wrong
+  prefixes or a copy of `objects/` alone leaves a bucket, nothing is referenced and nothing
+  refuses, so a scheduled `cleanup --force` deletes the store. Until then each holder could
+  publish its local snapshots again with `upload --snapshot`. `verify` calls the same bucket
+  "nothing to verify" and exits 1; `cleanup` has no such rule. A bucket seeded with
+  `upload --file --bucket` before its first set is the same state. Run as a unit test of the
+  command: three stored objects and no set, all three deleted.
+- **Two `forget` runs that cross each count the other's snapshots as keeping the content**
+  (read of deletion and verify). `forget` in `src/commands/forget.mjs` reads every set's
+  snapshots once, before its prompt, takes no lock and lists nothing again before it deletes.
+  Two holders whose sets share content, forgetting at about the same time, are each shown
+  little or nothing unrestorable, since the other set still references it; after both answer
+  `y` nothing does, `cleanup` deletes it, and each audit record says the removal cost
+  nothing. The gap is as long as the prompt sits. From the code, not run.
+- **`verify` reports missing files on a sound repository when a `cleanup` crosses it** (read of
+  deletion and verify). `verify` in `src/commands/verify.mjs` never reads `scanBucket`'s
+  `invalidRecords`. A compaction between its listing of the deletion record and its read
+  takes a listed file away, the rows are lost to that run, and every deliberately deleted
+  file is reported `missing`, exit 1. A `forget` and a `cleanup` between its read of a
+  snapshot and its `objects/` LIST do the same for that snapshot's files. A second run is
+  clean, and nothing in the first names the cause. A damaged record file is as quiet: its
+  refused rows turn their files into `missing` and the report doesn't say the record is why.
+  No run passes over damage. From the code, not run.
+- **A `forget` that fails part-way leaves no audit record** (read of deletion and verify).
+  `forget` in `src/commands/forget.mjs` writes the record after its delete loop and after
+  `takeOut`. When a later delete or the retire throws, the snapshots already deleted are gone,
+  the set's folder holds no `forget-unrestorable-<timestamp>.txt`, and the error names no
+  snapshot; the next run's "Snapshot 'X' is not backed up" is the first the user hears of it.
+  Run as a unit test of the command, the second delete failing.
+- **`cleanup` deletes a key under `objects/` that isn't a hash, and counts it an orphaned
+  object** (read of deletion and verify). `listStoredObjects` in `src/lib/objects.mjs` yields
+  every key under the prefix, and one that isn't a lowercase SHA-256 can never be referenced:
+  `objects/README.txt`, `objects/tmp/part-1`, an uppercase key another tool wrote. Under
+  `snapshots/<set>/`, `removeRemoteSet` leaves a key s3cab didn't write and names it. Run:
+  `planCleanup` returns all three.
 
 The list must reach zero before a release to `latest`, at which point this file is deleted
 rather than kept empty. Anything found before Issues open goes back in the list here.
