@@ -1,7 +1,12 @@
 import { loadSet } from "./env.mjs";
 import { ParseArgsError } from "./error.mjs";
-import { downloadRemoteSnapshots, listRemoteSnapshots } from "./remote.mjs";
-import { holding, listRemoteSets, readRemoteInfo } from "./set-marker.mjs";
+import { downloadRemoteSnapshots } from "./remote.mjs";
+import {
+  holding,
+  listConfiguredSets,
+  listRemoteSets,
+  readRemoteInfo,
+} from "./set-marker.mjs";
 import { listSets, writeSet } from "./sets.mjs";
 
 /** @import { BackupSet } from "./sets.mjs" */
@@ -11,8 +16,9 @@ import { listSets, writeSet } from "./sets.mjs";
  * Attach a set from its bucket, or refresh the one already attached: the step
  * `reattach` and `takeover` share (ADR-0108). It pulls the snapshots this
  * machine lacks and nothing else: no config comes down and no marker is
- * written, and a set with neither a marker nor s3cab's config attaches all the
- * same, so s3cab can restore a set another client wrote.
+ * written. A set is in the bucket if it has a marker, any key under
+ * `snapshots/<set>/` or s3cab's config copy (`setsInBucket`): a set another
+ * client wrote attaches with snapshots alone.
  * @param {string} name - The set's name
  * @param {string} [bucket] - The bucket holding it: required to attach, and
  *   when given to a refresh, must be the bucket the set is attached from
@@ -46,9 +52,9 @@ export async function attachSet(name, bucket) {
     // ambient AWS chain — there is no set env to carry them (ADR-0055).
     info = await readRemoteInfo(bucket, name);
     if (!info) {
-      const snapshots = await listRemoteSnapshots(bucket, name);
-      if (snapshots.length === 0) {
-        throw await noSuchSetError(name, bucket);
+      const sets = await setsInBucket(bucket);
+      if (!sets.includes(name)) {
+        throw noSuchSetError(name, bucket, sets);
       }
     }
     set = writeSet(name, { bucket });
@@ -62,18 +68,31 @@ export async function attachSet(name, bucket) {
 }
 
 /**
+ * The sets a bucket names, sorted: those with a key under `snapshots/`
+ * (`listRemoteSets`), and those only s3cab's config copy still names, whose
+ * `snapshots/<set>` keys all went. The sets `cleanup` counts, so each one it
+ * refuses over can be taken over and retired.
+ * @param {string} bucket
+ * @returns {Promise<string[]>}
+ */
+async function setsInBucket(bucket) {
+  const remote = await listRemoteSets(bucket);
+  const configured = await listConfiguredSets(bucket);
+  return [...configured.union(new Set(remote))].sort();
+}
+
+/**
  * A bucket with no such set, listing the ones it has: a fresh machine's user
  * won't recall exact names.
  * @param {string} name
  * @param {string} bucket
- * @returns {Promise<Error>}
+ * @param {string[]} available - The sets it has (`setsInBucket`)
+ * @returns {Error}
  */
-async function noSuchSetError(name, bucket) {
-  const available = await listRemoteSets(bucket);
-  return new Error(
+const noSuchSetError = (name, bucket, available) =>
+  new Error(
     `No backup set '${name}' in bucket '${bucket}'.\n` +
       (available.length
         ? `Sets in this bucket:\n  ${available.join("\n  ")}`
         : `This bucket holds no backup sets yet.`),
   );
-}

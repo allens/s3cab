@@ -8,6 +8,7 @@ import { listRemoteSnapshots } from "../lib/remote.mjs";
 import {
   claimRemoteSet,
   freshInfo,
+  listConfiguredSets,
   pushSetConfig,
   readRemoteInfo,
   writeClaim,
@@ -46,8 +47,9 @@ import { assertOutsideHome, realPath } from "../lib/walk.mjs";
  * ("first person wins") by creating its `snapshots/<name>.info` marker with a
  * conditional PUT, then writes the local set, keeps the pair it claimed with,
  * and publishes its config (`dirs.txt`/`exclude.txt`) to `.s3cab/sets/<name>/`.
- * A name the bucket already has — a marker, or snapshots without one — is
- * refused, pointing at `reattach`. `--bucket` is required (ADR-0026). It
+ * A name the bucket already has — a marker, snapshots, or s3cab's config copy —
+ * is refused, pointing at `reattach`, or at the ways out for a set whose
+ * snapshots were lost. `--bucket` is required (ADR-0026). It
  * touches S3 (the claim/publish), which is why this is async; the read commands
  * (`list`/`snapshot`/`compare`/`tree`) stay offline once a set exists.
  *
@@ -231,6 +233,26 @@ const collisionError = (name, bucket, info) => {
 };
 
 /**
+ * The error for a name only s3cab's config copy still holds: its snapshots
+ * and marker went outside s3cab. Name the two ways out, since attaching it
+ * gives the user nothing to restore.
+ * @param {string} name
+ * @param {string} bucket
+ */
+const lostSetError = (name, bucket) =>
+  new Error(
+    `Backup set '${name}' already exists in bucket '${bucket}', but its ` +
+      `snapshots are gone, removed outside s3cab.\n\n` +
+      `On the machine that held it, upload them again, once for each:\n` +
+      `  ${shellCommand(`s3cab takeover ${name}`)}\n` +
+      `  ${shellCommand(`s3cab upload ${name} --snapshot <name>`)}\n` +
+      `Or, to retire the set, run these at a terminal ` +
+      `(any snapshot name will do):\n` +
+      `  ${shellCommand(`s3cab takeover ${name} --bucket ${bucket}`)}\n` +
+      `  ${shellCommand(`s3cab forget --set ${name} <snapshot>`)}`,
+  );
+
+/**
  * Create a new set: claim the name in the bucket, then write it locally and
  * publish its config. Directories and `--bucket` are both required here.
  * @param {string} name
@@ -271,6 +293,15 @@ async function create(name, directories, options) {
   const existing = await listRemoteSnapshots(bucket, name);
   if (existing.length > 0) {
     throw collisionError(name, bucket, await readRemoteInfo(bucket, name));
+  }
+  // s3cab's config copy still names a set whose `snapshots/<set>` keys all
+  // went, and `cleanup` keeps what they referenced only while some set does.
+  const configured = await listConfiguredSets(bucket);
+  if (configured.has(name)) {
+    const marker = await readRemoteInfo(bucket, name);
+    throw marker
+      ? collisionError(name, bucket, marker)
+      : lostSetError(name, bucket);
   }
   const info = freshInfo();
   const won = await claimRemoteSet(bucket, name, info);

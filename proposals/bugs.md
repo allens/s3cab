@@ -425,10 +425,25 @@ reading `4e10c04b`; brief: a machine writing snapshots into a set it doesn't hol
 both acting as a set's holder, a hold lost with no way back s3cab names, a `backup` landing in
 another bucket, endpoint or set and still reporting success, and a set's keys or config reaching
 another set or machine; read cold from `src/commands.mjs`, no ADR until the findings were
-drafted; model tier on Windows 11 and WSL2, no real bucket) found five, the entries below marked
-with it, each proved by a failing test that lands with its fix. Two more it drafted repeat
-entries from the review of #525: the pair deleted when the endpoint alone changes, and an
-endpoint only the SDK sees. **Held**, read unless marked: `backup`, `upload --snapshot` and
+drafted; model tier on Windows 11 and WSL2, no real bucket) found five, all **fixed 2026-12-13**,
+pinned in
+[test/model/model.adversarial-holding.test.mjs](../test/model/model.adversarial-holding.test.mjs)
+and, for the endpoint, [src/lib/env.test.mjs](../src/lib/env.test.mjs). `forget` checked the
+holder once, before its scan and prompt, so after a takeover elsewhere in between the old holder
+deleted the new holder's snapshots, and could retire the set; it now checks again before
+deleting and inside the retire lock. `takeover` did nothing on a set this machine held, so a
+cloned machine and its original both went on publishing; it now claims again, with a new
+`CLAIMED` ([ADR-0108](../docs/adr/0108-set-ownership.md) §8, amended). `setup` took the name of a
+set whose `snapshots/<set>` keys had all gone, overwrote its config copy, and `cleanup` then
+deleted what the lost snapshots referenced; `setup` now refuses a name that copy holds, and
+`takeover` and `reattach` accept such a set, so any machine can retire it (§10, amended). That
+also closed the review of #525's entry on a set another tool retired: `cleanup`'s refusal now
+names that route. A set's `AWS_ENDPOINT_URL` lost to an `AWS_ENDPOINT_URL_S3` exported in the
+shell, which it now replaces. And an empty `claim`, as a write cut short leaves, held a set whose
+marker named no holder, and `list` showed it held; a missing or empty `OWNER` or `CLAIMED` now
+matches nothing. Two more it drafted repeat entries from the review of #525: the pair deleted
+when the endpoint alone changes, and an endpoint only the SDK sees. **Held**, read unless marked:
+`backup`, `upload --snapshot` and
 `forget` on a set this machine doesn't hold are refused and name `takeover`, as is a holder whose
 claim is stale after a retire or cut short against a whole marker; a set's bucket comes from its
 own `env`, so an exported `S3CAB_BUCKET` can't move it; `pushSetConfig` runs only in a run that
@@ -596,56 +611,6 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   `backup` read that server's missing `.info` and delete the real pair; back on AWS the
   machine must take its own set over. guide/format.md says to key the pair by set, bucket and
   endpoint. Unmeasured.
-- **A set another tool retired stops `cleanup` with no way out it names** (review of
-  [#525](https://github.com/allens/s3cab/pull/525)). `listConfiguredSets` in
-  `src/lib/set-marker.mjs` counts a set from s3cab's config copy under `.s3cab/`, which
-  another tool mustn't touch, so the set has no snapshot to `cleanup`. The refusal,
-  `emptySetsMessage` in `src/lib/cleanup.mjs`, offers `takeover`, `upload --snapshot` and
-  `backup`; only `s3cab forget <set>` takes the set out. Loud, nothing lost.
-- **`forget` of a set's last snapshots doesn't say the set stayed** (review of
-  [#525](https://github.com/allens/s3cab/pull/525)). When a backup publishes before the
-  retire lock, `takeOut` in `src/commands/forget.mjs` returns `{ left }`, and the closing
-  message handles only `stray` and `uploads`, after the prompt said the set would leave the
-  bucket too. The no-snapshot `retire` path reports it. Nothing is lost.
-- **`forget` deletes snapshots, and can take the set out, after another machine took the set
-  over** (read of set holding). `forget` in `src/commands/forget.mjs` checks the holder once,
-  with `assertHeld`, before its listing, the whole-bucket scan and the y/N prompt. Nothing
-  checks again before `deleteRemoteSnapshot`, nor inside the retire lock before
-  `removeRemoteSet`. So a `takeover` elsewhere while this machine sits at the prompt goes
-  unseen: the old holder deletes the new holder's snapshots, and when they were the set's
-  last, its marker and config copy too, after which the new holder is refused until it takes
-  the set over again. `backup` checks again immediately before its upload; here the gap is as
-  long as the scan and the prompt. Run with `--force`, model tier, Windows 11 and WSL2.
-- **`takeover` can't part two machines that share a copied claim** (read of set holding).
-  [guide/format.md](../guide/format.md) leaves open that a cloned machine, or a restored
-  `~/.s3cab`, passes the holder check beside its original. `takeover` in
-  `src/commands/takeover.mjs` is the one command that changes a set's holder, and on either
-  machine it finds the set held and prints "Nothing to do", so both go on publishing to one
-  set. The way out is deleting `~/.s3cab/sets/<set>/claim` by hand on one of them and taking
-  over there, which nothing names. Model tier, Windows 11 and WSL2.
-- **`setup` takes the name of a set whose snapshots were lost, and `cleanup` then deletes what
-  they referenced** (read of set holding; the same state as the entry on a set another tool
-  retired). Once everything under `snapshots/<set>` is gone, only s3cab's config copy under
-  `.s3cab/sets/<set>/` still names the set, and `cleanup` refuses over it. `create` in
-  `src/commands/setup.mjs` looks at the marker and the snapshots alone, so another machine's
-  `setup` of that name wins the claim, and `pushSetConfig` overwrites the lost set's `dirs.txt`
-  and `exclude.txt`. After that machine's first backup the set has a snapshot, so `cleanup`
-  deletes every object only the lost snapshots named, though their holder could still have
-  uploaded them again. [guide/format.md](../guide/format.md)'s claim rule calls such a name
-  new, so the fix is a decision: refuse the name, or keep the loss visible some other way. On
-  a machine that never had the set, `takeover` and `reattach` answer "This bucket holds no
-  backup sets yet", so there `setup` is also the only road to `forget`. Model tier, Windows 11
-  and WSL2.
-- **A set's `AWS_ENDPOINT_URL` loses to an `AWS_ENDPOINT_URL_S3` exported in the shell** (read
-  of set holding). `applyEnv` in `src/lib/env.mjs` lays the set's `env` over the shell one
-  variable at a time, and the S3 library, which `customEndpoint` in `src/lib/s3.mjs` asks, takes
-  `AWS_ENDPOINT_URL_S3` first. So a set whose `env` names its endpoint
-  by the general variable is sent to the shell's endpoint, signed with the set's own keys,
-  while `provider` and `list` show the set's (`readProviderConfig` reads the file alone).
-  `provider --endpoint` writes the `_S3` spelling, so only a hand-written line gets here. What
-  follows is the entry on a holder's pair deleted when the endpoint changes; where the other
-  endpoint holds a copy of the bucket, the backup would land there and report success (not
-  run). Windows 11 and WSL2.
 - **`provider` shows and guards only the endpoint a set's own file names** (review of
   [#545](https://github.com/allens/s3cab/pull/545)). `readProviderConfig` in
   `src/lib/provider.mjs` reads the set's `env` alone, but requests go wherever the S3 library
@@ -654,12 +619,6 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   `provider`, while `backup` writes `@SET ENDPOINT` for it. And `provider --roles-anywhere`
   refuses a custom endpoint only when the set's file names one: with `[default]` pointed at R2,
   the next backup signs with Roles Anywhere credentials and sends them to R2. Not run.
-- **A `claim` file with no pair in it holds a set whose marker names no holder** (read of set
-  holding). `parseInfo` in `src/lib/set-marker.mjs` reads a missing `OWNER` or `CLAIMED` as
-  empty and `holding` compares the texts, so an empty `claim`, as a stop part-way through
-  `writeClaim` can leave, equals a marker with neither line, as another tool's or a hand-made
-  one may be, and `backup` publishes. `list` shows an empty `claim` as held too. It takes both
-  faults at once. Model tier, Windows 11 and WSL2.
 
 - **A landed file removed before restore reads it back aborts the run with a raw `ENOENT`,**
   from the `lstat` in `restoreTargets` (`src/lib/restore.mjs`) that records the file's device and

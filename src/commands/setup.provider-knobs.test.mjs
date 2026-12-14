@@ -34,6 +34,7 @@ mock.module("../lib/set-marker.mjs", {
     }),
     writeClaim: () => {},
     pushSetConfig: async () => {},
+    listConfiguredSets: async () => new Set(),
   },
 });
 mock.module("../lib/remote.mjs", {

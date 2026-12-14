@@ -124,6 +124,17 @@ const credentialVariables = [
 ];
 
 /**
+ * Remove variables from process.env, and the record of who set them.
+ * @param {string[]} names
+ */
+function unsetEnv(names) {
+  for (const name of names) {
+    delete process.env[name];
+    envSources.delete(name);
+  }
+}
+
+/**
  * Merge values into process.env and record `label` as where they came from, so
  * `envSource` names it instead of "your environment".
  *
@@ -132,16 +143,20 @@ const credentialVariables = [
  * `AWS_SESSION_TOKEN` would go out with them to the set's endpoint. A profile
  * replaces only `AWS_PROFILE`, because one with `credential_source =
  * Environment` signs in with the keys the shell exports; that leans on the SDK
- * ignoring those keys under any other profile (auth.shell-keys.test.mjs).
+ * ignoring those keys under any other profile (auth.shell-keys.test.mjs). A
+ * set's `AWS_ENDPOINT_URL` replaces an exported `AWS_ENDPOINT_URL_S3`, which
+ * the S3 library would otherwise take first (`customEndpoint`, s3.mjs); its
+ * `AWS_ENDPOINT_URL_S3` leaves the shell's `AWS_ENDPOINT_URL` for the other
+ * services, such as STS.
  * @param {NodeJS.Dict<string>} values
  * @param {string} label - e.g. `set 'photos' config`
  */
 export function applyEnv(values, label) {
   if (values.AWS_ACCESS_KEY_ID || values.AWS_SECRET_ACCESS_KEY) {
-    for (const name of credentialVariables) {
-      delete process.env[name];
-      envSources.delete(name);
-    }
+    unsetEnv(credentialVariables);
+  }
+  if (values.AWS_ENDPOINT_URL) {
+    unsetEnv(["AWS_ENDPOINT_URL_S3"]);
   }
   Object.assign(process.env, values);
   for (const key of Object.keys(values)) {

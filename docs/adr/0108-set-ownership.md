@@ -1,6 +1,7 @@
 # Set ownership: `snapshots/<set>.info`, a read-only `reattach`, and `takeover`
 
-**Status:** accepted & implemented (2026-10-14). Partly supersedes
+**Status:** accepted & implemented (2026-10-14); amended 2026-12-13 (§4's empty pair, §8's
+`takeover` on a held set, §9's empty claim file, §10's names `setup` refuses). Partly supersedes
 [0013](0013-one-repository-one-bucket.md) (`sets/<set>/` leaves the layout; `.`-prefixed client
 folders join it), [0024](0024-set-name-is-the-whole-identity.md) (two live machines on one set
 stop being tolerated, `OWNER` stops being advisory, and its `sets/<set>/` marker goes; the set's
@@ -38,12 +39,14 @@ The format:
    first snapshot.
 4. **Publishing a snapshot checks ownership** immediately before the snapshot's upload: the writer
    reads `<set>.info` and refuses unless its `OWNER` and `CLAIMED` each match, as text, the pair
-   the writer stored when it claimed. The pair is never recomputed, so a renamed machine or a
-   drifting hostname never locks anyone out, and the spec needn't say how `user@machine` is
-   spelled. Two gaps are stated rather than closed: a takeover landing between that read and the
+   the writer stored when it claimed. A missing or empty `OWNER` or `CLAIMED`, on either side,
+   matches nothing, so a pair cut short as it was written can't match a `.info` with neither
+   line. The pair is never recomputed, so a renamed machine or a drifting hostname never locks
+   anyone out, and the spec needn't say how `user@machine` is spelled. Two gaps are stated rather than closed: a takeover landing between that read and the
    upload lets the old holder publish one more snapshot, since S3 can't make one key's upload
    conditional on another's; and the pair is a token, so it travels with copied state (a VM
-   cloned after the claim, a migrated Mac, a restored `~/.s3cab`) and both copies pass.
+   cloned after the claim, a migrated Mac, a restored `~/.s3cab`) and both copies pass, until
+   one of them takes the set over (§8).
 5. **Taking a set over is explicit**: rewrite `OWNER` and `CLAIMED`, keep `CREATED`. A set with no
    `<set>.info` is taken over by creating one with a conditional PUT, `CREATED` equal to
    `CLAIMED`. Reading needs no `.info`: nothing a restore needs is in it.
@@ -58,15 +61,21 @@ s3cab:
    set another client wrote unaided.
 8. **`s3cab takeover <set> [--bucket <bucket>]` makes this machine the holder**: it attaches the
    set if needed, refreshes, pulls `dirs.txt` and `exclude.txt` from `.s3cab/` wherever no local
-   file exists, then claims. On a set this machine already holds it does nothing and exits 0. No
-   prompt: it deletes nothing, the old holder can take the set back, and the output names the
-   machine it took over from.
+   file exists, then claims. On a set this machine already holds it pulls nothing and claims
+   again, with a new `CLAIMED`, so a copy of the pair elsewhere stops matching: the one way to
+   part a clone from its original. No prompt: it deletes
+   nothing, the old holder can take the set back, and the output names the machine it took over
+   from.
 9. **s3cab's stored pair is `~/.s3cab/sets/<set>/claim`**, the text it wrote to `.info`, read with
-   the same reader. Its presence means this machine holds the set. A backup refused because
-   another machine took over deletes it.
+   the same reader. This machine holds the set while the pair matches `.info`. A holder check
+   that finds it doesn't, or finds the file empty, deletes it.
 10. **`backup`, `upload --snapshot` and `forget` refuse on a set this machine doesn't hold**, naming
     `takeover`; `backup` checks when it starts too, so a refusal costs seconds rather than a pass.
-    `setup` refuses a name whose `snapshots/<set>/` isn't empty, pointing at `reattach`. `list`
+    `setup` refuses a name the bucket has: a `.info`, snapshots, or s3cab's config under
+    `.s3cab/sets/<set>/`, which alone still names a set whose `snapshots/<set>` keys all went.
+    It points at `reattach`, or, for a name only the config holds, at
+    `takeover` followed by `upload --snapshot` or by `forget`. `reattach` and `takeover` accept
+    such a set, so any machine can retire it. `list`
     stays offline, so for a read-only set it names who last backed it up, from its latest
     snapshot's `@SNAPSHOT BY`; `reattach` reads the holder from `.info`.
 
@@ -93,6 +102,12 @@ s3cab:
   local file named `info`: it would read as a synced copy of the bucket's and go stale silently.
 - **`forget` open to any machine**: a machine that is only browsing could delete the holder's
   history.
+- **`takeover` doing nothing on a held set**: a clone and its original both hold it, and the
+  one command that changes a set's holder could part them only after `claim` was deleted by
+  hand.
+- **`setup` asking whether to take a lost set's name**: a yes lets `cleanup` delete what the
+  lost snapshots referenced. Not refusing in `setup` alone either: a machine that never had
+  the set would have no road to `forget`.
 
 ## Consequences
 

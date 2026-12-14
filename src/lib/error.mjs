@@ -227,6 +227,25 @@ export class NoBucketError extends Error {
 }
 
 /**
+ * A set this machine doesn't hold (`assertHeld`, lib/set-marker.mjs).
+ *
+ * A subclass because `forget` catches it *by type* inside the retire lock: by
+ * then its snapshots are deleted, so a takeover elsewhere is an outcome to
+ * report beside the audit record, not a failure.
+ */
+export class NotHeldError extends Error {
+  /**
+   * @param {string} message
+   * @param {string | undefined} holder - The marker's `OWNER`, if it has one
+   */
+  constructor(message, holder) {
+    super(message);
+    this.name = "NotHeldError";
+    this.holder = holder;
+  }
+}
+
+/**
  * The missing-argument sentence, given an argument's *display* form. One home for
  * the wording, two callers: {@link MissingArgError} composes it from the plain
  * name at the throw site, and the dispatcher recomposes it from the registry's

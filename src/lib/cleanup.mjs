@@ -165,12 +165,15 @@ export function planCleanup(
  * loss would become permanent. A set retired with `forget` has left the
  * bucket, and isn't one. The recipe opens with `takeover` because a set whose
  * marker went with its snapshots refuses `upload` and `backup` until it is
- * claimed again; on a set still held, `takeover` does nothing.
+ * claimed again; on a set still held, `takeover` only claims it again. The
+ * last route, retiring the set, needs `takeover` too, since only the holder
+ * forgets.
  * @param {string[]} sets - From the plan's `emptySets`
+ * @param {string} bucket - The bucket being cleaned up
  * @param {{ dryRun?: boolean }} [options] - `dryRun`: say what a real run would refuse
  * @returns {string}
  */
-export const emptySetsMessage = (sets, { dryRun = false } = {}) => {
+export const emptySetsMessage = (sets, bucket, { dryRun = false } = {}) => {
   const one = sets.length === 1;
   const set = one ? sets[0] : "<set>";
   const color = styleEnabled(process.stderr);
@@ -188,6 +191,10 @@ export const emptySetsMessage = (sets, { dryRun = false } = {}) => {
     `  ${shellCommand(`s3cab upload ${set} --snapshot <name>`, color)}`,
     `Or, if ${one ? "it hasn't" : "the set hasn't"} been backed up yet, back it up:`,
     `  ${shellCommand(`s3cab backup ${set}`, color)}`,
+    `Or, to retire ${one ? "it" : "a set"}, run these at a terminal on any machine ` +
+      `(any snapshot name will do):`,
+    `  ${shellCommand(`s3cab takeover ${set} --bucket ${bucket}`, color)}`,
+    `  ${shellCommand(`s3cab forget --set ${set} <snapshot>`, color)}`,
   ].join("\n");
 };
 

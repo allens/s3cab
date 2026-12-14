@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { readDeletionRecords } from "../lib/deletion-record.mjs";
 import { loadSet } from "../lib/env.mjs";
-import { requireArg } from "../lib/error.mjs";
+import { NotHeldError, requireArg } from "../lib/error.mjs";
 import { s3cabDir } from "../lib/home.mjs";
 import { formatMoment, localMoment } from "../lib/format.mjs";
 import { describeLock, holdRetireLock } from "../lib/locks.mjs";
@@ -281,6 +281,9 @@ export async function forget(snapshots = [], options = {}) {
     }
   }
 
+  // Again, as `backup` checks before its upload: a takeover elsewhere during
+  // the scan or the prompt makes these the new holder's snapshots.
+  await assertHeld(set.bucket, set.name, set.claimPath);
   for (const name of snapshots) {
     await deleteRemoteSnapshot(set.bucket, set.name, name);
   }
@@ -308,20 +311,49 @@ export async function forget(snapshots = [], options = {}) {
   console.warn(
     `Forgetting removes snapshots, not the objects they point at; ` +
       `reclaim unreferenced ones with:\n  ${shellCommand(`s3cab cleanup ${set.bucket}`)}\n\n` +
-      (outcome && "stray" in outcome
-        ? `Set '${set.name}' had no other snapshot, so ` +
-          (outcome.stray.length > 0
-            ? `s3cab took its records out of the bucket too. `
-            : `it has left the bucket too. `) +
-          `To back it up again:\n  ${shellCommand(`s3cab takeover ${set.name}`)}\n\n` +
-          strayParagraph(set, outcome.stray)
-        : outcome && "uploads" in outcome
-          ? backupRunningParagraph(set, snapshots, outcome.uploads)
-          : ``) +
+      (outcome ? takeOutParagraph(set, snapshots, outcome) : ``) +
       `Record of this removal:\n  ${auditPath}`,
   );
 
   return { set: set.name, snapshots, forgotten: true };
+}
+
+/**
+ * What became of a set whose last snapshots `forget` removed: it left the
+ * bucket, or why it stays.
+ * @param {ReturnType<typeof loadSet>} set
+ * @param {string[]} snapshots - The snapshots named, for the command to run again
+ * @param {Awaited<ReturnType<typeof takeOut>>} outcome
+ * @returns {string}
+ */
+function takeOutParagraph(set, snapshots, outcome) {
+  if ("stray" in outcome) {
+    return (
+      `Set '${set.name}' had no other snapshot, so ` +
+      (outcome.stray.length > 0
+        ? `s3cab took its records out of the bucket too. `
+        : `it has left the bucket too. `) +
+      `To back it up again:\n  ${shellCommand(`s3cab takeover ${set.name}`)}\n\n` +
+      strayParagraph(set, outcome.stray)
+    );
+  }
+  if ("uploads" in outcome) {
+    return backupRunningParagraph(set, snapshots, outcome.uploads);
+  }
+  if ("left" in outcome) {
+    return `Set '${set.name}' has a snapshot in the bucket again, so it stays.\n\n`;
+  }
+  const { holder } = outcome.notHeld;
+  if (holder) {
+    return `Set '${set.name}' stays in the bucket: ${holder} took it over while this ran.\n\n`;
+  }
+  return (
+    `Set '${set.name}' stays in the bucket with no holder: its marker stopped ` +
+    `naming this machine while this ran. To take it out, run these at a ` +
+    `terminal (any snapshot name will do):\n` +
+    `  ${shellCommand(`s3cab takeover ${set.name}`)}\n` +
+    `  ${shellCommand(`s3cab forget --set ${set.name} <snapshot>`)}\n\n`
+  );
 }
 
 /**
@@ -346,6 +378,9 @@ async function retire(set, snapshots) {
     return { set: set.name, retired: false, stray: [] };
   }
   const outcome = await takeOut(set);
+  if ("notHeld" in outcome) {
+    throw outcome.notHeld;
+  }
   if ("left" in outcome) {
     console.warn(
       `Set '${set.name}' has a snapshot in the bucket again, so it stays — ` +
@@ -385,11 +420,12 @@ async function retire(set, snapshots) {
  * Take a set with no snapshot left out of the bucket, under a delete lock
  * (`holdRetireLock`, ADR-0112). Listed inside the lock, so a backup that
  * published before it shows in the listing, and one still running shows in
- * `locks/`; either keeps the set.
+ * `locks/`; either keeps the set. So does a takeover elsewhere since `forget`
+ * last checked the holder, which for its caller has already deleted snapshots.
  * @param {ReturnType<typeof loadSet>} set
- * @returns {Promise<{ stray: string[] } | { left: string[] } | { uploads: Lock[] }>}
- *   The keys left in its folder once it is out, the snapshots it has again, or
- *   the backups of it that are running
+ * @returns {Promise<{ stray: string[] } | { left: string[] } | { uploads: Lock[] } | { notHeld: NotHeldError }>}
+ *   The keys left in its folder once it is out, the snapshots it has again, the
+ *   backups of it that are running, or why this machine no longer holds it
  */
 async function takeOut(set) {
   const outcome = await holdRetireLock(
@@ -398,6 +434,14 @@ async function takeOut(set) {
       const left = await listRemoteSnapshots(set.bucket, set.name);
       if (left.length > 0) {
         return { left };
+      }
+      try {
+        await assertHeld(set.bucket, set.name, set.claimPath);
+      } catch (error) {
+        if (error instanceof NotHeldError) {
+          return { notHeld: error };
+        }
+        throw error;
       }
       return { stray: await removeRemoteSet(set.bucket, set.name) };
     },
