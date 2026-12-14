@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { customEndpoint } from "../lib/env.mjs";
+import { customEndpoint } from "../lib/s3.mjs";
 import { ParseArgsError, requireArg } from "../lib/error.mjs";
 import {
   awsBucketTemplate,
@@ -38,7 +38,7 @@ import { userAtMachine } from "../lib/user-at-machine.mjs";
 // --from-stack` — reads the deployed stack's ARNs back into the local identity
 // (read-only DescribeStacks). `--sso` is retired (ADR-0056): SSO works through the
 // standard credential chain, so it needs no onboarding path of its own — the
-// recipe points there in a line. A custom endpoint (AWS_ENDPOINT_URL*) means "not
+// recipe points there in a line. A custom endpoint (`customEndpoint`) means "not
 // AWS", so the command points at `s3cab help provider` — the non-AWS steps live
 // there — instead of printing IAM JSON that can't apply. The recipe text lives in
 // src/lib/aws.mjs (pure, unit-testable); cert gen lives in
@@ -72,11 +72,13 @@ export async function aws(name, options = {}) {
   // has no IAM, so the AWS recipes can't apply — redirect to the non-AWS steps
   // instead of guessing. Checked before the bucket arg (the redirect doesn't
   // need one).
-  const endpoint = customEndpoint();
+  const endpoint = await customEndpoint();
   if (endpoint) {
     return `A custom S3 endpoint is set (${endpoint}), so this backup destination
 isn't on AWS — and 's3cab aws' generates an AWS CloudFormation template
 (bucket, IAM policy, IAM user) that S3-compatible providers can't use.
+(The endpoint comes from AWS_ENDPOINT_URL_S3, AWS_ENDPOINT_URL or an
+endpoint_url in ~/.aws/config: remove it there if this bucket is on AWS.)
 
 For the provider-neutral setup steps (Cloudflare R2, Backblaze B2,
 Wasabi, …), run:

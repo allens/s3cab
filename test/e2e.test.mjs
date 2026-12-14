@@ -6,6 +6,7 @@ import { mkdtempDisposable } from "node:fs/promises";
 import { createServer } from "node:http";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
+import { homeEnv } from "./helpers/temp-home.mjs";
 
 /** @import { AddressInfo } from "node:net" */
 
@@ -47,16 +48,15 @@ function runExe(...args) {
 }
 
 /**
- * Run the s3cab CLI with homedir() pointed at a temp home (USERPROFILE on
- * Windows, HOME on POSIX — set both), so set-store commands can't touch the
- * real `~/.s3cab`.
+ * Run the s3cab CLI in a temp home, so set-store commands can't touch the real
+ * `~/.s3cab`.
  * @param {string} home
  * @param {...string} args
  */
 function runWithHome(home, ...args) {
   return spawnSync(process.execPath, [CLI, ...args], {
     encoding: "utf8",
-    env: { ...process.env, HOME: home, USERPROFILE: home },
+    env: homeEnv(home),
   });
 }
 
@@ -398,7 +398,7 @@ describe("cli (e2e)", () => {
       [CLI, "provider", "--keys", "photos"],
       {
         encoding: "utf8",
-        env: { ...process.env, HOME: home, USERPROFILE: home },
+        env: homeEnv(home),
         input: "AKIAEXAMPLE\nsooper-secret\n",
       },
     );
@@ -441,13 +441,12 @@ describe("cli (e2e)", () => {
       {
         encoding: "utf8",
         env: {
-          ...process.env,
-          HOME: home,
-          USERPROFILE: home,
+          ...homeEnv(home),
           S3CAB_RA: "", // the shell's Roles Anywhere marker: see resolveCredentials
           AWS_PROFILE: "work",
           AWS_ENDPOINT_URL: "http://127.0.0.1:1",
           AWS_ENDPOINT_URL_S3: "http://127.0.0.1:1", // wins if inherited
+          AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: undefined,
           AWS_REGION: "us-east-1",
           AWS_MAX_ATTEMPTS: "1",
           AWS_ACCESS_KEY_ID: "test",
@@ -486,14 +485,13 @@ describe("cli (e2e)", () => {
         // `spawn`, not `spawnSync`: the stand-in answers from this process.
         const child = spawn(process.execPath, [CLI, "hashes", "some-bucket"], {
           env: {
-            ...process.env,
-            HOME: dir.path,
-            USERPROFILE: dir.path,
+            ...homeEnv(dir.path),
             S3CAB_DEBUG: debug,
             S3CAB_RA: "", // the shell's Roles Anywhere marker: see resolveCredentials
             AWS_PROFILE: "", // a set profile would win over the keys below
             AWS_ENDPOINT_URL: endpoint,
             AWS_ENDPOINT_URL_S3: endpoint, // wins if inherited
+            AWS_IGNORE_CONFIGURED_ENDPOINT_URLS: undefined,
             AWS_REGION: "us-east-1",
             AWS_MAX_ATTEMPTS: "1",
             AWS_ACCESS_KEY_ID: "ASIAEXAMPLE",

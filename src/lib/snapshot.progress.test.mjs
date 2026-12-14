@@ -3,6 +3,7 @@ import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { mkdtempDisposable } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, it, mock } from "node:test";
+import { s3Seam } from "../../test/helpers/s3-seam.mjs";
 
 /** @import { TestContext } from "node:test" */
 /** @import { BackupSet } from "./sets.mjs" */
@@ -77,6 +78,9 @@ mock.module("./progress.mjs", {
     terminalWidth: () => width,
   },
 });
+// The fake point (ADR-0019), so the real one, which reads from the progress
+// module stubbed above, is never loaded.
+mock.module("./s3.mjs", { exports: s3Seam() });
 
 const { generateSnapshot } = await import("./snapshot.mjs");
 

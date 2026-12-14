@@ -23,12 +23,10 @@ import {
   writeSet,
 } from "./harness/seam.mjs";
 
-// After the seam, so they bind its mocks.
-const { customEndpoint, loadSet } = await import("../../src/lib/env.mjs");
-
-// An adversarial read of 4e10c04b: how a machine holds a set, and which
-// endpoint it talks to. Each test asserts what the holder rule or the env
-// layering says is true, on a sequence the existing tests don't reach.
+// An adversarial read of 4e10c04b: how a machine holds a set. Each test
+// asserts what the holder rule says is true, on a sequence the existing tests
+// don't reach. Its endpoint finding is pinned in src/lib/env.test.mjs, where
+// the S3 library's own endpoint choice is not mocked.
 
 const BUCKET = "model-bucket";
 
@@ -212,27 +210,6 @@ describe("adversarial read of set holding and endpoint choice", () => {
     assert.match(
       refusal?.message ?? "",
       /s3cab takeover photos --bucket model-bucket\n {2}s3cab forget --set photos <snapshot>/,
-    );
-  });
-
-  it("a set's AWS_ENDPOINT_URL beats an AWS_ENDPOINT_URL_S3 exported in the shell", async () => {
-    await using dir = await mkdtempDisposable(join("test", ".tmp"));
-    useHome(dir.path, "mA");
-    const set = writeSet("media", { bucket: BUCKET });
-    // Hand-written, as the env file invites: `provider --endpoint` writes the
-    // `_S3` spelling, and `provider` and `list` show this one as the set's.
-    writeFileSync(
-      set.envPath,
-      `S3CAB_BUCKET=${BUCKET}\nAWS_ENDPOINT_URL=https://set.example\n`,
-    );
-    process.env.AWS_ENDPOINT_URL_S3 = "https://shell.example";
-
-    loadSet("media");
-
-    assert.equal(
-      customEndpoint(),
-      "https://set.example",
-      "the set's requests go to the endpoint the shell exports",
     );
   });
 

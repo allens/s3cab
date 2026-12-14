@@ -30,7 +30,7 @@ import {
   refusedWithoutReasonError,
   resolveCredentials,
 } from "./auth.mjs";
-import { customEndpoint, envSource } from "./env.mjs";
+import { envSource } from "./env.mjs";
 import { ContentMismatchError, errorText } from "./error.mjs";
 import { formatByteValue } from "./format.mjs";
 import { enterNetworkWait, leaveNetworkWait } from "./network-status.mjs";
@@ -57,12 +57,37 @@ import { isInteractive } from "./style.mjs";
 // behind one boundary localizes the one heavyweight dependency and lets the
 // client be constructed lazily — see `client()`.
 
-/** @type {S3Client | undefined} */
+/**
+ * The shared client and the endpoint it was built for, resolved together so
+ * the requests and the AWS-only gating below can't disagree.
+ * @typedef {{ s3: S3Client, endpoint: string | undefined }} Client
+ */
+
+/** @type {Promise<Client> | undefined} */
 let _client;
 
-// The `targets-AWS?` signal, `customEndpoint()`, lives in env.mjs (one spelling
-// of the fallback chain for every reader); it is read at call time here, after
-// env is loaded (enforced centrally in `client()` — ADR-0022).
+/**
+ * The S3 endpoint the SDK sends requests to, if it was given one — present for
+ * any S3-compatible provider that isn't AWS (Cloudflare R2, Backblaze B2,
+ * Wasabi, …). Its presence is the single `targets-AWS?` signal: a set endpoint
+ * means "not AWS", which gates the AWS-only behaviours (region redirects, the
+ * checksum, storage class, SSE), writes `@SET ENDPOINT`, and routes
+ * onboarding/guidance (`aws`, `noCredentialsError`).
+ *
+ * Asked of the SDK rather than read from the variables, so it covers every
+ * source the SDK takes one from: `AWS_ENDPOINT_URL_S3`, `AWS_ENDPOINT_URL` (an
+ * empty one skipped), `endpoint_url` in the `~/.aws/config` profile or its
+ * `services` section, and none at all under `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS`.
+ * `serviceConfiguredEndpoint` is the SDK's internal hook for this, the one it
+ * calls itself before a request on a client given no endpoint; the tests in
+ * s3.test.mjs pin it. Building the client sends nothing and resolves no
+ * credentials, so the offline commands may ask too.
+ * @returns {Promise<string | undefined>}
+ */
+export async function customEndpoint() {
+  const { config } = new S3Client({});
+  return await config.serviceConfiguredEndpoint?.();
+}
 
 /**
  * The one-line notice s3cab prints (to stderr, once) when it first authenticates
@@ -175,12 +200,11 @@ const IDLE_SOCKET_TIMEOUT_MS = 10_000;
  * The S3 client configuration. Split out from `client()` so the endpoint-driven
  * gating below (region, checksum mode, region-redirect) can be asserted directly
  * in tests without a live client — no bucket, no network (src/lib/s3.test.mjs).
- * Reads `process.env` / `customEndpoint()` at call time (env is loaded up front —
- * ADR-0022).
+ * Reads `process.env` at call time (env is loaded up front — ADR-0022).
+ * @param {string} [endpoint] - What `customEndpoint` resolved; none means AWS.
  * @returns {S3ClientConfig}
  */
-export function clientConfig() {
-  const endpoint = customEndpoint();
+export function clientConfig(endpoint) {
   return {
     requestHandler: {
       socketTimeout: SOCKET_TIMEOUT_MS,
@@ -214,7 +238,7 @@ export function clientConfig() {
           responseChecksumValidation: "WHEN_REQUIRED",
         }
       : { followRegionRedirects: true }),
-    credentials: resolveCredentials,
+    credentials: (properties) => resolveCredentials(properties, endpoint),
   };
 }
 
@@ -227,12 +251,20 @@ export function clientConfig() {
  *
  * Credentials come from `src/lib/auth.mjs` (env files → standard AWS chain →
  * actionable error — see docs/design/auth.md).
- * @returns {S3Client}
+ *
+ * Memoizes the promise, not the client: the first requests of an upload pool
+ * arrive together, and each awaiting its own build would print the notice and
+ * make a client apiece.
+ * @returns {Promise<Client>}
  */
 function client() {
-  if (_client) {
-    return _client;
-  }
+  _client ??= connect();
+  return _client;
+}
+
+/** @returns {Promise<Client>} */
+async function connect() {
+  const endpoint = await customEndpoint();
   // Confirm which identity/endpoint we're about to use (or at minimum that the
   // cloud is about to be touched) — printed here (not per op) so it fires
   // exactly once, on the first S3 touch, and never for the offline commands
@@ -241,20 +273,20 @@ function client() {
     authNotice({
       profile: process.env.AWS_PROFILE,
       profileSource: envSource("AWS_PROFILE"),
-      endpoint: customEndpoint(),
+      endpoint,
       rolesAnywhere: isRolesAnywhereMode(),
     }),
   );
-  _client = new S3Client(clientConfig());
+  const s3 = new S3Client(clientConfig(endpoint));
   // Added at the outermost (initialize) step so it only fires once the SDK's own
   // retries are exhausted — which is what lets it retry *past* them — and covers
   // every request path: direct sends, the paginator, and lib-storage's Upload,
   // since all share this one client.
-  _client.middlewareStack.add(requestErrorRelay(), {
+  s3.middlewareStack.add(requestErrorRelay({ endpoint }), {
     step: "initialize",
     name: "requestErrors",
   });
-  return _client;
+  return { s3, endpoint };
 }
 
 // The transport failures that mean the request never reached S3 at all — the
@@ -492,17 +524,19 @@ const hasStreamBody = (args) => args?.input?.Body instanceof Readable;
  * auth.mjs is off the stack by then; the SDK boundary is where these
  * request-time failures can be caught. Exported (and pure of any live client) so
  * both the retrying and the routing are unit-testable with a fake `next`.
- * Curried on the window *before* `next` on purpose: the SDK invokes a middleware
+ * Curried on its options *before* `next` on purpose: the SDK invokes a middleware
  * as `middleware(next, context)`, so an optional second parameter here would
  * silently receive the context object instead — which made the deadline `NaN`
- * and disabled retrying altogether. Taking the option first keeps the shape the
+ * and disabled retrying altogether. Taking the options first keeps the shape the
  * SDK expects exactly one argument wide.
- * @param {number} [windowMs] - How long to keep retrying a dropped network.
- *   Production always takes the default; the parameter exists so the give-up
- *   path is testable in milliseconds rather than in two minutes.
+ * @param {{ endpoint?: string, windowMs?: number }} [options] - `endpoint`: the
+ *   client's, for the errors that pick an AWS-or-provider remedy. `windowMs`: how
+ *   long to keep retrying a dropped network; production always takes the
+ *   default, and the option exists so the give-up path is testable in
+ *   milliseconds rather than in two minutes.
  */
 export const requestErrorRelay =
-  (windowMs = NETWORK_RETRY_WINDOW_MS) =>
+  ({ endpoint, windowMs = NETWORK_RETRY_WINDOW_MS } = {}) =>
   (/** @type {(args: any) => Promise<any>} */ next) =>
   async (/** @type {any} */ args) => {
     // When to stop retrying, set by the *first* transport failure rather than by
@@ -551,10 +585,7 @@ export const requestErrorRelay =
           }
           for (const { match, make } of requestErrorTable) {
             if (match(error)) {
-              throw make(error, {
-                bucket: args.input?.Bucket,
-                endpoint: customEndpoint(),
-              });
+              throw make(error, { bucket: args.input?.Bucket, endpoint });
             }
           }
           throw error;
@@ -599,8 +630,9 @@ function parseS3Uri(uri) {
  */
 export async function* listObjects(uri) {
   const { Bucket, Key: Prefix } = parseS3Uri(uri);
+  const { s3 } = await client();
   for await (const page of paginateListObjectsV2(
-    { client: client() },
+    { client: s3 },
     { Bucket, Prefix },
   )) {
     yield* page.Contents ?? [];
@@ -619,7 +651,8 @@ export async function* listObjects(uri) {
  */
 export async function getStream(uri) {
   const { Bucket, Key } = parseS3Uri(uri);
-  const { Body } = await client().send(new GetObjectCommand({ Bucket, Key }));
+  const { s3 } = await client();
+  const { Body } = await s3.send(new GetObjectCommand({ Bucket, Key }));
   assert(
     Body instanceof Readable,
     `S3 GetObject returned no readable body for ${uri}`,
@@ -684,11 +717,11 @@ export const formatUploadProgress = ({ loaded, total }, label) => {
  * reject, so they're sent only when targeting AWS (no custom endpoint). Reached
  * only through `putObjectParams`, which every uploader (`putFile`, `putText`)
  * builds its params with — so the gating rule lives in one place.
- * `customEndpoint()` is read here, so the caller's s3cab env must already be loaded.
+ * @param {string | undefined} endpoint - The client's (`customEndpoint`).
  * @returns {Partial<PutObjectCommandInput>}
  */
-const awsOnlyPutParams = () =>
-  customEndpoint()
+const awsOnlyPutParams = (endpoint) =>
+  endpoint
     ? {}
     : {
         ServerSideEncryption: ServerSideEncryption.AES256,
@@ -700,7 +733,6 @@ const awsOnlyPutParams = () =>
  * (`awsOnlyPutParams`) plus the conditional-PUT flag. Pure (no I/O) so the gating is
  * assertable without performing an upload — the caller supplies only the `Body`
  * (`putFile` a file stream, `putText` the string; src/lib/s3.test.mjs).
- * `customEndpoint()` is read here, so the caller's s3cab env must already be loaded.
  *
  * Deliberately carries **no `x-amz-meta-*` metadata**. It once stamped each object
  * with hostname/username/path/size/mtime/date; nothing ever read them, and they
@@ -711,15 +743,16 @@ const awsOnlyPutParams = () =>
  * whole backup down with it. Per-file facts live in the snapshot TSV, which is their
  * only honest home (guide/format.md).
  * @param {string} uri - The S3 URI.
- * @param {{ noClobber?: boolean }} [options]
+ * @param {{ noClobber?: boolean, endpoint?: string }} [options] - `endpoint`:
+ *   the client's (`customEndpoint`); none means AWS.
  * @returns {PutObjectCommandInput}
  */
-export function putObjectParams(uri, { noClobber } = {}) {
+export function putObjectParams(uri, { noClobber, endpoint } = {}) {
   const { Bucket, Key } = parseS3Uri(uri);
   return {
     Bucket,
     Key,
-    ...awsOnlyPutParams(),
+    ...awsOnlyPutParams(endpoint),
     ...(noClobber ? { IfNoneMatch: "*" } : {}),
   };
 }
@@ -756,6 +789,8 @@ export async function putFile(path, uri, options = {}) {
       return false;
     }
   }
+
+  const { s3, endpoint } = await client();
 
   // Hash the bytes as they stream out — the *sent* bytes, not a second read of
   // the file. The drift guard (lib/upload.mjs `fileChange`) checks size/mtime
@@ -794,11 +829,10 @@ export async function putFile(path, uri, options = {}) {
       )
     : source;
 
-  // customEndpoint() is read inside putObjectParams (the caller's env is loaded).
   const upload = new Upload({
-    client: client(),
+    client: s3,
     params: {
-      ...putObjectParams(uri, { noClobber }),
+      ...putObjectParams(uri, { noClobber, endpoint }),
       Body: body,
     },
     partSize,
@@ -854,7 +888,7 @@ export async function putFile(path, uri, options = {}) {
     if (upload.uploadId) {
       const { Bucket, Key } = parseS3Uri(uri);
       try {
-        await client().send(
+        await s3.send(
           new AbortMultipartUploadCommand({
             Bucket,
             Key,
@@ -982,8 +1016,9 @@ export function isPreconditionFailed(error) {
  */
 export async function objectExists(uri) {
   const { Bucket, Key } = parseS3Uri(uri);
+  const { s3 } = await client();
   try {
-    await client().send(new HeadObjectCommand({ Bucket, Key }));
+    await s3.send(new HeadObjectCommand({ Bucket, Key }));
     return true;
   } catch (error) {
     if (isObjectNotFound(error)) {
@@ -1007,8 +1042,9 @@ export async function objectExists(uri) {
  */
 export async function objectSize(uri) {
   const { Bucket, Key } = parseS3Uri(uri);
+  const { s3 } = await client();
   try {
-    const { ContentLength } = await client().send(
+    const { ContentLength } = await s3.send(
       new HeadObjectCommand({ Bucket, Key }),
     );
     if (ContentLength === undefined) {
@@ -1040,10 +1076,11 @@ export async function objectSize(uri) {
  * @returns {Promise<boolean>} True if written; false if `noClobber` and it already existed.
  */
 export async function putText(uri, content, { noClobber = false } = {}) {
+  const { s3, endpoint } = await client();
   try {
-    await client().send(
+    await s3.send(
       new PutObjectCommand({
-        ...putObjectParams(uri, { noClobber }),
+        ...putObjectParams(uri, { noClobber, endpoint }),
         Body: content,
       }),
     );
@@ -1080,8 +1117,9 @@ export async function getText(uri) {
  */
 export async function getBytes(uri) {
   const { Bucket, Key } = parseS3Uri(uri);
+  const { s3 } = await client();
   try {
-    const { Body } = await client().send(new GetObjectCommand({ Bucket, Key }));
+    const { Body } = await s3.send(new GetObjectCommand({ Bucket, Key }));
     // Not `Body?.`: a missing body would read as a missing object.
     assert(Body, `S3 GetObject returned no body for ${uri}`);
     return await Body.transformToByteArray();
@@ -1117,10 +1155,11 @@ const LASTING_REFUSALS = ["AccessDenied", "NotImplemented"];
  * @returns {Promise<Versioning>}
  */
 export async function bucketVersioning(bucket) {
+  const { s3 } = await client();
   /** @type {string | undefined} */
   let status;
   try {
-    ({ Status: status } = await client().send(
+    ({ Status: status } = await s3.send(
       new GetBucketVersioningCommand({ Bucket: bucket }),
     ));
   } catch (error) {
@@ -1190,5 +1229,6 @@ export const bucketPolicy = (bucketName) => ({
  */
 export async function deleteObject(uri) {
   const { Bucket, Key } = parseS3Uri(uri);
-  await client().send(new DeleteObjectCommand({ Bucket, Key }));
+  const { s3 } = await client();
+  await s3.send(new DeleteObjectCommand({ Bucket, Key }));
 }
