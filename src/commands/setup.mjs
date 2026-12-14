@@ -8,9 +8,9 @@ import { listRemoteSnapshots } from "../lib/remote.mjs";
 import {
   claimRemoteSet,
   freshInfo,
+  keysNamingSet,
   pushSetConfig,
   readRemoteInfo,
-  setsInBucket,
   writeClaim,
 } from "../lib/set-marker.mjs";
 import {
@@ -233,10 +233,9 @@ const collisionError = (name, bucket, info) => {
 };
 
 /**
- * The error for a name the bucket still has with neither a marker nor a
- * snapshot, by s3cab's config copy or a stray key: its snapshots went outside
- * s3cab. Name the two ways out, since attaching it gives the user nothing to
- * restore.
+ * The error for a name only s3cab's config copy still holds: its snapshots
+ * and marker went outside s3cab. Name the two ways out, since attaching it
+ * gives the user nothing to restore.
  * @param {string} name
  * @param {string} bucket
  */
@@ -251,6 +250,28 @@ const lostSetError = (name, bucket) =>
       `(any snapshot name will do):\n` +
       `  ${shellCommand(`s3cab takeover ${name} --bucket ${bucket}`)}\n` +
       `  ${shellCommand(`s3cab forget --set ${name} <snapshot>`)}`,
+  );
+
+/**
+ * The error for a name only keys s3cab didn't write still hold: a folder made
+ * in a console, a note, or what a delete outside s3cab left of the set. Only
+ * the user can tell which, and retiring the set keeps them, so list them.
+ * @param {string} name
+ * @param {string} bucket
+ * @param {string[]} keys
+ */
+const strayKeysError = (name, bucket, keys) =>
+  new Error(
+    `Backup set '${name}' already exists in bucket '${bucket}', but it has no ` +
+      `snapshots: only ${keys.length === 1 ? "this key" : "these keys"}, ` +
+      `which s3cab didn't write, ${keys.length === 1 ? "names" : "name"} it:\n` +
+      keys.map((key) => `  s3://${bucket}/${key}`).join("\n") +
+      `\n\nIf the set's snapshots were removed outside s3cab, upload them again ` +
+      `from the machine that has them, once for each:\n` +
+      `  ${shellCommand(`s3cab takeover ${name} --bucket ${bucket}`)}\n` +
+      `  ${shellCommand(`s3cab upload ${name} --snapshot <name>`)}\n` +
+      `Otherwise move or delete ${keys.length === 1 ? "it" : "them"}, then ` +
+      `run setup again.`,
   );
 
 /**
@@ -292,13 +313,19 @@ async function create(name, directories, options) {
   // names the set takes the name (ADR-0108): another client may never have
   // written a marker, and with no snapshot left, `cleanup` keeps what the lost
   // ones referenced only while something still names the set.
-  const sets = await setsInBucket(bucket);
-  if (sets.includes(name)) {
+  const existing = await listRemoteSnapshots(bucket, name);
+  if (existing.length > 0) {
+    throw collisionError(name, bucket, await readRemoteInfo(bucket, name));
+  }
+  const { folder, config } = await keysNamingSet(bucket, name);
+  if (config || folder.length > 0) {
     const marker = await readRemoteInfo(bucket, name);
-    const existing = await listRemoteSnapshots(bucket, name);
-    throw marker || existing.length > 0
-      ? collisionError(name, bucket, marker)
-      : lostSetError(name, bucket);
+    if (marker) {
+      throw collisionError(name, bucket, marker);
+    }
+    throw config
+      ? lostSetError(name, bucket)
+      : strayKeysError(name, bucket, folder);
   }
   const info = freshInfo();
   const won = await claimRemoteSet(bucket, name, info);

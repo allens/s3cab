@@ -34,7 +34,7 @@ mock.module("../lib/set-marker.mjs", {
     }),
     writeClaim: () => {},
     pushSetConfig: async () => {},
-    setsInBucket: async () => [],
+    keysNamingSet: async () => ({ folder: [], config: false }),
   },
 });
 mock.module("../lib/remote.mjs", {

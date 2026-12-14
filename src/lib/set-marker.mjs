@@ -278,12 +278,14 @@ const notHeldError = (set, holder, lost) => {
   let instead = "";
   if (holder === userAtMachine()) {
     // A cloned machine or a restored `~/.s3cab` keeps this machine's name.
-    state =
-      `${lost ? "has been taken over by" : "is held by"} ${holder}, this ` +
-      `machine's own name: another copy of this machine's claim holds it (a ` +
-      `cloned machine or a restored ~/.s3cab), or a takeover here stopped ` +
-      `part-way`;
-    instead = `, so that the other copy's backups of it are refused instead`;
+    state = lost
+      ? `has been taken over by ${holder}, this machine's own name, under ` +
+        `another claim: a cloned machine or a restored ~/.s3cab has a copy of ` +
+        `this machine's claim, or a takeover here stopped part-way`
+      : `is held by ${holder}, this machine's own name, but this machine ` +
+        `keeps no claim for it: it lost its claim (a reinstall or a new ` +
+        `~/.s3cab), a cloned machine or a restored ~/.s3cab has a copy of it, ` +
+        `or a takeover here stopped part-way`;
   } else if (holder) {
     state = lost
       ? `has been taken over by ${holder}`
@@ -381,18 +383,30 @@ export async function listConfiguredSets(bucket) {
 }
 
 /**
- * The sets a bucket names, sorted: those with a key under `snapshots/`
- * (`listRemoteSets`), and those only s3cab's config copy still names, whose
- * `snapshots/<set>` keys all went. The sets `cleanup` counts, so `setup`
- * refuses each one, and `reattach` and `takeover` accept it, so it can be
- * retired.
+ * What besides a marker and snapshots still names one set: the keys under
+ * `snapshots/<set>/`, and whether s3cab's copy of its config is there. The
+ * same keys `listRemoteSets` and `listConfiguredSets` count, for one set,
+ * without listing every set's.
  * @param {string} bucket
- * @returns {Promise<string[]>}
+ * @param {string} set
+ * @returns {Promise<{ folder: string[], config: boolean }>}
  */
-export async function setsInBucket(bucket) {
-  const remote = await listRemoteSets(bucket);
-  const configured = await listConfiguredSets(bucket);
-  return [...configured.union(new Set(remote))].sort();
+export async function keysNamingSet(bucket, set) {
+  /** @type {string[]} */
+  const folder = [];
+  for await (const { Key = "" } of listObjects(
+    `s3://${bucket}/snapshots/${set}/`,
+  )) {
+    folder.push(Key);
+  }
+  let config = false;
+  for await (const { Key } of listObjects(
+    `s3://${bucket}/${remoteConfigPrefix(set)}`,
+  )) {
+    config = Boolean(Key);
+    break;
+  }
+  return { folder, config };
 }
 
 /**

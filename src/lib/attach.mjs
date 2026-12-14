@@ -1,7 +1,12 @@
 import { loadSet } from "./env.mjs";
 import { ParseArgsError } from "./error.mjs";
 import { downloadRemoteSnapshots } from "./remote.mjs";
-import { holding, readRemoteInfo, setsInBucket } from "./set-marker.mjs";
+import {
+  holding,
+  listConfiguredSets,
+  listRemoteSets,
+  readRemoteInfo,
+} from "./set-marker.mjs";
 import { listSets, writeSet } from "./sets.mjs";
 
 /** @import { BackupSet } from "./sets.mjs" */
@@ -60,6 +65,20 @@ export async function attachSet(name, bucket) {
     set.snapshotsDir,
   );
   return { set, info, held, pulled };
+}
+
+/**
+ * The sets a bucket names, sorted: those with a key under `snapshots/`
+ * (`listRemoteSets`), and those only s3cab's config copy still names, whose
+ * `snapshots/<set>` keys all went. The sets `cleanup` counts, so each one it
+ * refuses over can be taken over and retired.
+ * @param {string} bucket
+ * @returns {Promise<string[]>}
+ */
+async function setsInBucket(bucket) {
+  const remote = await listRemoteSets(bucket);
+  const configured = await listConfiguredSets(bucket);
+  return [...configured.union(new Set(remote))].sort();
 }
 
 /**

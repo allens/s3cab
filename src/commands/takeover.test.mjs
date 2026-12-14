@@ -40,9 +40,16 @@ mock.module("../lib/s3.mjs", {
 });
 /** @type {string[]} the bucket's snapshots of the set */
 let snapshots = [];
+/** @type {Error | undefined} what listing them fails with, if it does */
+let listFailure;
 mock.module("../lib/remote.mjs", {
   exports: {
-    listRemoteSnapshots: async () => snapshots,
+    listRemoteSnapshots: async () => {
+      if (listFailure) {
+        throw listFailure;
+      }
+      return snapshots;
+    },
     downloadRemoteSnapshots: async () => 0,
   },
 });
@@ -80,6 +87,7 @@ beforeEach(() => {
   savedEnv = { ...process.env };
   texts.clear();
   snapshots = ["20260801T0900"];
+  listFailure = undefined;
   warnings = [];
   mock.method(console, "warn", (/** @type {unknown[]} */ ...args) =>
     warnings.push(args.join(" ")),
@@ -166,6 +174,31 @@ describe("takeover", () => {
       warnings.join("\n"),
       /Set 'photos' has no snapshots in bucket 'b'\. If they were removed outside s3cab, don't back it up[\s\S]*\n {2}s3cab takeover photos\n {2}s3cab upload photos --snapshot <name>\n[\s\S]*\n {2}s3cab forget --set photos <snapshot>/,
     );
+  });
+
+  it("warns the same when the marker outlived the snapshots", async () => {
+    // As `aws s3 rm --recursive s3://b/snapshots/photos/` leaves it.
+    await using dir = await mkTmpDir();
+    useTempHome(dir.path);
+    snapshots = [];
+    texts.set(INFO, BOBS);
+
+    await takeover("photos", [], { bucket: "b" });
+
+    assert.match(warnings.join("\n"), /Set 'photos' has no snapshots/);
+  });
+
+  it("leaves the marker as it was when listing the snapshots fails", async () => {
+    await using dir = await mkTmpDir();
+    useTempHome(dir.path);
+    texts.set(INFO, BOBS);
+    listFailure = new Error("throttled");
+
+    await assert.rejects(
+      () => takeover("photos", [], { bucket: "b" }),
+      /throttled/,
+    );
+    assert.equal(texts.get(INFO), BOBS);
   });
 
   it("keeps the dirs.txt and exclude.txt this machine already has", async () => {

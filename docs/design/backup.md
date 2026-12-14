@@ -144,7 +144,7 @@ needs connectivity.)
 snapshots without one, or, once the set's snapshots were lost, s3cab's config copy or any
 other key under `snapshots/<name>/`),
 naming its holder and suggesting `reattach`, or for a lost set the routes to upload its
-snapshots again or retire it. Otherwise it claims the
+snapshots again or retire it, or for one only keys s3cab didn't write name, those keys. Otherwise it claims the
 name by creating `snapshots/<name>.info` with a conditional PUT (first writer wins), writes
 the local set with its `claim`, and publishes its `dirs.txt`/`exclude.txt` to
 `.s3cab/sets/<name>/`.

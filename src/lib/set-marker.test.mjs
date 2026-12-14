@@ -224,7 +224,7 @@ describe("assertHeld", () => {
     await assert.rejects(() => assertHeld("b", "photos", claimPath));
   });
 
-  it("says another copy of this machine's claim took the set when the holder has this machine's name", async () => {
+  it("names the causes, not a holder, when the holder has this machine's name", async () => {
     // A cloned machine or a restored ~/.s3cab keeps this machine's name.
     await using dir = await mkTmpDir();
     const claimPath = join(dir.path, "claim");
@@ -237,11 +237,23 @@ describe("assertHeld", () => {
       (/** @type {Error} */ error) => {
         assert.match(
           error.message,
-          /has been taken over by .+, this machine's own name: another copy of this machine's claim holds it/,
+          /has been taken over by .+, this machine's own name, under another claim: a cloned machine or a restored ~\/\.s3cab has a copy of this machine's claim, or a takeover here stopped part-way\./,
         );
-        assert.match(error.message, /so that the other copy's backups/);
+        assert.match(error.message, /To make this machine the holder:\n/);
         return true;
       },
+    );
+  });
+
+  it("says this machine keeps no claim when the holder has its name and it has none", async () => {
+    // A reinstall that kept the user and host name.
+    await using dir = await mkTmpDir();
+    const me = `${userInfo().username}@${hostname()}`;
+    remoteText[INFO] = `OWNER=${me}\nCLAIMED=later\nCREATED=x\n`;
+
+    await assert.rejects(
+      () => assertHeld("b", "photos", join(dir.path, "claim")),
+      /is held by .+, this machine's own name, but this machine keeps no claim for it: it lost its claim/,
     );
   });
 

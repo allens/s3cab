@@ -201,10 +201,7 @@ describe("set holding across machines", () => {
       "machine A still publishes to the set after machine B took it over",
     );
     // A clone keeps A's name, so the refusal can't just name the holder.
-    await assert.rejects(
-      backup("photos"),
-      /another copy of this machine's claim/,
-    );
+    await assert.rejects(backup("photos"), /this machine's own name/);
   });
 
   it("cleanup keeps what a set's lost snapshots referenced after another machine sets up the same name", async () => {
@@ -293,9 +290,31 @@ describe("set holding across machines", () => {
     clockHolder.current.advance(MINUTE_MS);
     await assert.rejects(
       setup([join(root, "dataB")], { set: "photos", bucket: BUCKET }),
-      /snapshots are gone/,
+      /only this key, which s3cab didn't write, names it:\n {2}s3:\/\/model-bucket\/snapshots\/photos\/notes\.txt\n/,
     );
     assert.ok(await fake.peekBytes(BUCKET, object));
+  });
+
+  it("setup names the folder a console made for a name no set ever had", async () => {
+    await using dir = await mkdtempDisposable(join("test", ".tmp"));
+    const root = dir.path;
+    useHome(root, "mA");
+    mkdirSync(join(root, "data"));
+    await fake.putBytes(BUCKET, "snapshots/photos/", "");
+
+    const refusal = await setup([join(root, "data")], {
+      set: "photos",
+      bucket: BUCKET,
+    }).then(
+      () => undefined,
+      (/** @type {Error} */ error) => error,
+    );
+
+    assert.match(
+      refusal?.message ?? "",
+      /only this key, which s3cab didn't write, names it:\n {2}s3:\/\/model-bucket\/snapshots\/photos\/\n[\s\S]*move or delete it/,
+    );
+    assert.doesNotMatch(refusal?.message ?? "", /snapshots are gone/);
   });
 
   it("a machine that never had a set whose snapshots were lost can take it over", async () => {

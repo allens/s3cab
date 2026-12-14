@@ -77,6 +77,8 @@ export async function takeover(name, directories = [], options = {}) {
       writeSetExclude(name, exclude);
     }
   }
+  // Listed before the claim, so a failed LIST leaves the set as it was.
+  const snapshots = await listRemoteSnapshots(set.bucket, name);
 
   const claim = freshInfo(info?.created);
   if (info) {
@@ -101,11 +103,8 @@ export async function takeover(name, directories = [], options = {}) {
         ? `Took over '${name}' from ${info.owner}, whose backups of it will now be refused.`
         : `Claimed '${name}', which had no holder.`,
   );
-  if (!info) {
-    const snapshots = await listRemoteSnapshots(set.bucket, name);
-    if (snapshots.length === 0) {
-      console.warn(lostSnapshotsWarning(name, set.bucket));
-    }
+  if (snapshots.length === 0) {
+    console.warn(lostSnapshotsWarning(name, set.bucket));
   }
   const taken = readSet(name);
   if (taken.dirs.length === 0) {
@@ -128,9 +127,10 @@ export async function takeover(name, directories = [], options = {}) {
 }
 
 /**
- * A set taken over with neither a marker nor a snapshot: its snapshots likely
- * went outside s3cab, and its next snapshot ends `cleanup`'s refusal to delete
- * what only they referenced, the loss `setup` refuses the name over.
+ * A set taken over with no snapshot in the bucket: never backed up, or its
+ * snapshots went outside s3cab, marker or not. In the second case its next
+ * snapshot ends `cleanup`'s refusal to delete what only they referenced, the
+ * loss `setup` refuses the name over.
  * @param {string} name
  * @param {string} bucket
  * @returns {string}

@@ -6,7 +6,7 @@ import {
   readdirSync,
   rmSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
@@ -316,6 +316,27 @@ describe("forget command", () => {
     assert.equal(auditRecords().length, 1);
   });
 
+  it("names a copy of this machine's claim, not this machine, when the new holder has its name", async () => {
+    // A cloned machine or a restored ~/.s3cab keeps this machine's name.
+    const me = `${userInfo().username}@${hostname()}`;
+    notHeld = new NotHeldError("taken over", me);
+    checksBeforeRefusal = 2;
+    const warned = mock.method(console, "warn", () => {});
+    await forget(["20260612T0915", "20260611T0915"], {
+      set: "photos",
+      force: true,
+    });
+    const said = warned.mock.calls
+      .map(({ arguments: [text] }) => text)
+      .join("\n");
+    warned.mock.restore();
+
+    assert.match(
+      said,
+      /Set 'photos' stays in the bucket: a cloned machine or a restored ~\/\.s3cab with a copy of this machine's claim took it over/,
+    );
+  });
+
   it("says how to take out a set left with no holder after the deletes", async () => {
     // `cleanup` refuses over a set with no snapshots and no holder.
     notHeld = new NotHeldError("no holder", undefined);
@@ -368,7 +389,7 @@ describe("forget command", () => {
     assert.doesNotMatch(said, /has left the bucket/);
     assert.match(
       said,
-      /This file in the set's folder[\s\S]*still names set 'photos'[\s\S]*\n {2}s3:\/\/b1\/snapshots\/photos\/notes\.txt\n/,
+      /This file in the set's folder[\s\S]*still names set 'photos'[\s\S]*setup refuses its name[\s\S]*\n {2}s3:\/\/b1\/snapshots\/photos\/notes\.txt\n/,
     );
   });
 

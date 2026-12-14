@@ -74,10 +74,12 @@ s3cab:
     `takeover`; `backup` checks when it starts too, so a refusal costs seconds rather than a pass.
     `setup` refuses a name the bucket has: a `.info`, any key under `snapshots/<set>/`, or
     s3cab's config under `.s3cab/sets/<set>/`, which alone still names a set whose
-    `snapshots/<set>` keys all went. It points at `reattach`, or, for a name with neither a
-    `.info` nor a snapshot, at `takeover` followed by `upload --snapshot` or by `forget`.
-    `reattach` and `takeover` accept such a set, so any machine can retire it, and `takeover`
-    warns that backing it up lets `cleanup` delete what its lost snapshots referenced. `list`
+    `snapshots/<set>` keys all went. It points at `reattach`; for a name only the config
+    holds, at `takeover` followed by `upload --snapshot` or by `forget`; and for one only
+    keys s3cab didn't write hold, at those keys, which retiring the set leaves. `reattach`
+    and `takeover` accept such a set, so any machine can retire it, and `takeover` on a set
+    with no snapshot warns that backing it up lets `cleanup` delete what lost snapshots
+    referenced. `list`
     stays offline, so for a read-only set it names who last backed it up, from its latest
     snapshot's `@SNAPSHOT BY`; `reattach` reads the holder from `.info`.
 
