@@ -66,9 +66,10 @@ rests on them:
 | `.snapshot.lookup.tsv.gz` | Hashes parked by an interrupted run ([ADR-0067](../adr/0067-park-hashes-on-interrupt.md)), stopping after its last file row with no closing `.`. Candidates only — every entry is re-validated by `fileProps` against the live file's size+mtime (and, if the set opts in, its ctime — [ADR-0094](../adr/0094-change-time-check-opt-in.md)), which is why it needs no liveness check. |
 
 Beside them, `~/.s3cab/sets/<set>/claim` holds the OWNER and CLAIMED this machine wrote to
-`snapshots/<set>.info` ([ADR-0108](../adr/0108-set-ownership.md)). Its presence means this
-machine holds the set; a holder check (`assertHeld` in
-[set-marker.mjs](../../src/lib/set-marker.mjs)) that finds the marker changed deletes it.
+`snapshots/<set>.info` ([ADR-0108](../adr/0108-set-ownership.md)). This machine holds the set
+while it matches the marker; a holder check (`assertHeld` in
+[set-marker.mjs](../../src/lib/set-marker.mjs)) that finds it doesn't, or finds it empty, deletes
+it.
 
 ## The invariant, and the single place it is enforced
 
@@ -156,12 +157,15 @@ First, `assertHeld`, as `backup` does.
    prompt asks to take the set out, and the run goes straight to step 4; `--force` refuses the
    names instead, since a set whose snapshots were lost reads the same.
 2. Optional whole-bucket unrestorable scan → preview file → prompt (skipped together by `--force`).
-3. DELETE each manifest. **[multi-step]** across names; each DELETE **[atomic]**.
-4. LIST the set's snapshots again; with none left, DELETE every key under its config copy
-   (`.s3cab/sets/<set>/`), the `snapshots/<set>/` folder key a console makes, then its marker:
-   the set leaves the bucket, and its next backup starts with `takeover`
-   ([ADR-0117](../adr/0117-health-reports-count-only-what-they-checked.md)). **[multi-step]**;
-   the marker goes last, so a stop before it leaves a set its holder can `forget` again.
+3. `assertHeld` again, since a takeover elsewhere during the scan or the prompt makes these the
+   new holder's snapshots; then DELETE each manifest. **[multi-step]** across names; each DELETE
+   **[atomic]**.
+4. Under the retire lock, LIST the set's snapshots again; with none left, `assertHeld` once more,
+   then DELETE every key under its config copy (`.s3cab/sets/<set>/`), the `snapshots/<set>/`
+   folder key a console makes, then its marker: the set leaves the bucket, and its next backup
+   starts with `takeover` ([ADR-0117](../adr/0117-health-reports-count-only-what-they-checked.md)).
+   **[multi-step]**; the marker goes last, so a stop before it leaves a set its holder can
+   `forget` again. A set taken over since step 3 stays with its new holder.
 5. Write the local audit record — deliberately *after* the deletes, so it records what actually
    happened.
 
@@ -237,14 +241,16 @@ failure modes, deliberately different:
 
 ### `reattach`
 
-Read `<set>.info` → pull the remote snapshots this machine lacks, each landing via an atomic local
-write. No bucket transition: it writes nothing remote.
+Read `<set>.info`; with none, LIST `snapshots/` and `.s3cab/sets/`, refusing unless either names
+the set → pull the remote snapshots this machine lacks, each landing via an atomic local write. No
+bucket transition: it writes nothing remote.
 
 ### `takeover`
 
-`reattach`'s reads → pull `dirs.txt`/`exclude.txt` where no local file exists → rewrite OWNER
-and CLAIMED with a plain PUT, or a conditional `putText` when the set has no `.info`
-**[atomic]** → write `claim`. The previous holder's next `assertHeld` refuses.
+`reattach`'s reads → on a set this machine doesn't hold, pull `dirs.txt`/`exclude.txt` where no
+local file exists → rewrite OWNER and CLAIMED with a plain PUT, or a conditional `putText` when
+the set has no `.info` **[atomic]** → write `claim`. The previous holder's next `assertHeld`
+refuses.
 
 ### `setup`
 

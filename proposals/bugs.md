@@ -427,22 +427,23 @@ another bucket, endpoint or set and still reporting success, and a set's keys or
 another set or machine; read cold from `src/commands.mjs`, no ADR until the findings were
 drafted; model tier on Windows 11 and WSL2, no real bucket) found five, all **fixed 2026-12-13**,
 pinned in
-[test/model/model.adversarial-holding.test.mjs](../test/model/model.adversarial-holding.test.mjs).
-`forget` checked the holder once, before its scan and prompt, so after a takeover elsewhere in
-between the old holder deleted the new holder's snapshots, and could retire the set; it now
-checks again before deleting and inside the retire lock. `takeover` did nothing on a set this
-machine held, so a cloned machine and its original both went on publishing; it now claims
-again, with a new `CLAIMED` ([ADR-0108](../docs/adr/0108-set-ownership.md) §8, amended).
-`setup` took the name of a set whose `snapshots/<set>` keys had all gone, overwrote its config
-copy, and `cleanup` then deleted what the lost snapshots referenced; `setup` now refuses a name
-that copy holds, and `takeover` and `reattach` accept such a set, so any machine can retire it
-(§10, amended). That also closed the review of #525's entry on a set another tool retired:
-`cleanup`'s refusal now names that route. A set's `AWS_ENDPOINT_URL` lost to an
-`AWS_ENDPOINT_URL_S3` exported in the shell; a set's endpoint under either spelling now replaces
-both. And an empty `claim`, as a write cut short leaves, held a set whose marker named no holder,
-and `list` showed it held; a missing or empty `OWNER` or `CLAIMED` now matches nothing. Two
-more it drafted repeat entries from the review of #525: the pair deleted when the endpoint
-alone changes, and an endpoint only the SDK sees. **Held**, read unless marked: `backup`, `upload --snapshot` and
+[test/model/model.adversarial-holding.test.mjs](../test/model/model.adversarial-holding.test.mjs)
+and, for the endpoint, [src/lib/env.test.mjs](../src/lib/env.test.mjs). `forget` checked the
+holder once, before its scan and prompt, so after a takeover elsewhere in between the old holder
+deleted the new holder's snapshots, and could retire the set; it now checks again before
+deleting and inside the retire lock. `takeover` did nothing on a set this machine held, so a
+cloned machine and its original both went on publishing; it now claims again, with a new
+`CLAIMED` ([ADR-0108](../docs/adr/0108-set-ownership.md) §8, amended). `setup` took the name of a
+set whose `snapshots/<set>` keys had all gone, overwrote its config copy, and `cleanup` then
+deleted what the lost snapshots referenced; `setup` now refuses a name that copy holds, and
+`takeover` and `reattach` accept such a set, so any machine can retire it (§10, amended). That
+also closed the review of #525's entry on a set another tool retired: `cleanup`'s refusal now
+names that route. A set's `AWS_ENDPOINT_URL` lost to an `AWS_ENDPOINT_URL_S3` exported in the
+shell, which it now replaces. And an empty `claim`, as a write cut short leaves, held a set whose
+marker named no holder, and `list` showed it held; a missing or empty `OWNER` or `CLAIMED` now
+matches nothing. Two more it drafted repeat entries from the review of #525: the pair deleted
+when the endpoint alone changes, and an endpoint only the SDK sees. **Held**, read unless marked:
+`backup`, `upload --snapshot` and
 `forget` on a set this machine doesn't hold are refused and name `takeover`, as is a holder whose
 claim is stale after a retire or cut short against a whole marker; a set's bucket comes from its
 own `env`, so an exported `S3CAB_BUCKET` can't move it; `pushSetConfig` runs only in a run that

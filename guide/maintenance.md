@@ -431,8 +431,8 @@ hedged:
 - **A set with no snapshots makes reclaiming refuse.** Its snapshots may have been lost, and
   then everything only they referenced would look orphaned, and deleting it would make the
   loss permanent. The message names the set: upload its snapshots again from the machine that
-  holds it, or back it up if it never has been. A set you retired with `forget` is out of the
-  bucket and doesn't count.
+  holds it, back it up if it never has been, or retire it from any machine with `takeover` and
+  then `forget`. A set you retired with `forget` is out of the bucket and doesn't count.
 - **Every snapshot file under `snapshots/` protects what it references**, even one in a folder
   no set owns (say, a set renamed by hand in the bucket). `verify` and `list --remote` only
   report sets, but `cleanup` won't delete content any snapshot file still names.

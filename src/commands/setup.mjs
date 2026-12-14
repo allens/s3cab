@@ -246,7 +246,7 @@ const lostSetError = (name, bucket) =>
       `On the machine that held it, upload them again, once for each:\n` +
       `  ${shellCommand(`s3cab takeover ${name}`)}\n` +
       `  ${shellCommand(`s3cab upload ${name} --snapshot <name>`)}\n` +
-      `Or, to retire the set and free its name, run these at a terminal ` +
+      `Or, to retire the set, run these at a terminal ` +
       `(any snapshot name will do):\n` +
       `  ${shellCommand(`s3cab takeover ${name} --bucket ${bucket}`)}\n` +
       `  ${shellCommand(`s3cab forget --set ${name} <snapshot>`)}`,

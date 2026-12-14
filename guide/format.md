@@ -232,6 +232,8 @@ The rules for writers:
     since that backup's last check before publishing would refuse a set with no `.info`;
   - listing `snapshots/<set>/` again once the lock is held, and keeping the set if a snapshot
     is there, since a backup may have published one and removed its lock in between;
+  - checking the holder again then, as before publishing, and leaving a set another machine
+    has taken over in the meantime to its new holder;
   - deleting s3cab's copy of the set's config under `.s3cab/`, then the empty
     `snapshots/<set>/` key a console makes, then the `.info`, last, so a run stopped
     part-way leaves a set its holder can still retire;

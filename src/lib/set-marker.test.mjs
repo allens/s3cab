@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtempDisposable } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeEach, describe, it, mock } from "node:test";
@@ -221,6 +221,38 @@ describe("assertHeld", () => {
     remoteText[INFO] = MINE.replace("2026-01-01", "2026-02-02");
 
     await assert.rejects(() => assertHeld("b", "photos", claimPath));
+  });
+
+  it("passes, keeping the new pair, when a takeover here stores one while the marker is read", async () => {
+    await using dir = await mkTmpDir();
+    const claimPath = join(dir.path, "claim");
+    writeFileSync(claimPath, MINE);
+    const again = MINE.replace("2026-01-01", "2026-02-02");
+    // The takeover has written the marker and is storing its pair.
+    Object.defineProperty(remoteText, INFO, {
+      enumerable: true,
+      get: () => {
+        writeFileSync(claimPath, again);
+        return again;
+      },
+    });
+
+    await assertHeld("b", "photos", claimPath);
+
+    assert.equal(readFileSync(claimPath, "utf8"), again);
+  });
+
+  it("deletes a claim with no pair in it, as a write cut short leaves", async () => {
+    await using dir = await mkTmpDir();
+    const claimPath = join(dir.path, "claim");
+    writeFileSync(claimPath, "");
+    remoteText[INFO] = "CREATED=x\n";
+
+    await assert.rejects(
+      () => assertHeld("b", "photos", claimPath),
+      /has no holder in its bucket/,
+    );
+    assert.equal(existsSync(claimPath), false);
   });
 });
 

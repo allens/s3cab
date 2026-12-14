@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import { readDeletionRecords } from "../lib/deletion-record.mjs";
 import { loadSet } from "../lib/env.mjs";
-import { requireArg } from "../lib/error.mjs";
+import { NotHeldError, requireArg } from "../lib/error.mjs";
 import { s3cabDir } from "../lib/home.mjs";
 import { formatMoment, localMoment } from "../lib/format.mjs";
 import { describeLock, holdRetireLock } from "../lib/locks.mjs";
@@ -320,7 +320,13 @@ export async function forget(snapshots = [], options = {}) {
           strayParagraph(set, outcome.stray)
         : outcome && "uploads" in outcome
           ? backupRunningParagraph(set, snapshots, outcome.uploads)
-          : ``) +
+          : outcome && "notHeld" in outcome
+            ? `Set '${set.name}' stays in the bucket: ` +
+              (outcome.notHeld.holder
+                ? `${outcome.notHeld.holder} took it over`
+                : `its marker stopped naming this machine`) +
+              ` while this ran.\n\n`
+            : ``) +
       `Record of this removal:\n  ${auditPath}`,
   );
 
@@ -349,6 +355,9 @@ async function retire(set, snapshots) {
     return { set: set.name, retired: false, stray: [] };
   }
   const outcome = await takeOut(set);
+  if ("notHeld" in outcome) {
+    throw outcome.notHeld;
+  }
   if ("left" in outcome) {
     console.warn(
       `Set '${set.name}' has a snapshot in the bucket again, so it stays — ` +
@@ -388,11 +397,12 @@ async function retire(set, snapshots) {
  * Take a set with no snapshot left out of the bucket, under a delete lock
  * (`holdRetireLock`, ADR-0112). Listed inside the lock, so a backup that
  * published before it shows in the listing, and one still running shows in
- * `locks/`; either keeps the set.
+ * `locks/`; either keeps the set. So does a takeover elsewhere since `forget`
+ * last checked the holder, which for its caller has already deleted snapshots.
  * @param {ReturnType<typeof loadSet>} set
- * @returns {Promise<{ stray: string[] } | { left: string[] } | { uploads: Lock[] }>}
- *   The keys left in its folder once it is out, the snapshots it has again, or
- *   the backups of it that are running
+ * @returns {Promise<{ stray: string[] } | { left: string[] } | { uploads: Lock[] } | { notHeld: NotHeldError }>}
+ *   The keys left in its folder once it is out, the snapshots it has again, the
+ *   backups of it that are running, or why this machine no longer holds it
  */
 async function takeOut(set) {
   const outcome = await holdRetireLock(
@@ -402,7 +412,14 @@ async function takeOut(set) {
       if (left.length > 0) {
         return { left };
       }
-      await assertHeld(set.bucket, set.name, set.claimPath);
+      try {
+        await assertHeld(set.bucket, set.name, set.claimPath);
+      } catch (error) {
+        if (error instanceof NotHeldError) {
+          return { notHeld: error };
+        }
+        throw error;
+      }
       return { stray: await removeRemoteSet(set.bucket, set.name) };
     },
   );

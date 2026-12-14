@@ -1,5 +1,5 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { isENOENT } from "./error.mjs";
+import { NotHeldError, isENOENT } from "./error.mjs";
 import { localMoment } from "./format.mjs";
 import { parseLines } from "./read-lines.mjs";
 import { deleteObject, getText, listObjects, putText } from "./s3.mjs";
@@ -167,26 +167,40 @@ export async function writeRemoteInfo(bucket, set, info) {
 }
 
 /**
- * The pair this machine stored when it claimed the set, or `undefined` when it
- * keeps none: no `claim` file, or one with an empty `OWNER` or `CLAIMED`, as a
- * stop part-way through `writeClaim` leaves it. Such a file would otherwise
- * match a marker with neither line.
- * @param {string} claimPath - The set's `claim` file
- * @returns {SetInfo | undefined}
+ * A `claim` file's text, or `undefined` when there is none.
+ * @param {string} claimPath
+ * @returns {string | undefined}
  */
-export function readClaim(claimPath) {
-  let text;
+function claimText(claimPath) {
   try {
-    text = readFileSync(claimPath, "utf8");
+    return readFileSync(claimPath, "utf8");
   } catch (error) {
     if (isENOENT(error)) {
       return undefined;
     }
     throw error;
   }
-  const claim = parseInfo(text);
+}
+
+/**
+ * The pair in a `claim` file's text, or `undefined` when it holds none: no
+ * file, or one with an empty `OWNER` or `CLAIMED`, as a stop part-way through
+ * `writeClaim` leaves it. Such a file would otherwise match a marker with
+ * neither line.
+ * @param {string | undefined} text
+ * @returns {SetInfo | undefined}
+ */
+function parseClaim(text) {
+  const claim = parseInfo(text ?? "");
   return claim.owner && claim.claimed ? claim : undefined;
 }
+
+/**
+ * The pair this machine stored when it claimed the set (`parseClaim`).
+ * @param {string} claimPath - The set's `claim` file
+ * @returns {SetInfo | undefined}
+ */
+export const readClaim = (claimPath) => parseClaim(claimText(claimPath));
 
 /**
  * Store the marker this machine just wrote, making it the set's holder here.
@@ -210,30 +224,43 @@ export function writeClaim(claimPath, info) {
 export async function holding(bucket, set, claimPath) {
   const mine = readClaim(claimPath);
   const info = await readRemoteInfo(bucket, set);
-  const held = Boolean(
-    mine && info?.owner === mine.owner && info.claimed === mine.claimed,
-  );
-  return { held, mine, info };
+  return { held: matches(mine, info), mine, info };
 }
 
 /**
- * Refuse unless this machine holds the set (`holding`). A pair that no longer
- * matches can never match again, so it is deleted, leaving the set read-only
- * here.
+ * @param {SetInfo | undefined} mine
+ * @param {SetInfo | undefined} info
+ * @returns {boolean}
+ */
+const matches = (mine, info) =>
+  Boolean(mine && info?.owner === mine.owner && info.claimed === mine.claimed);
+
+/**
+ * Refuse unless this machine holds the set (`holding`). A `claim` file that
+ * doesn't match can never match again, so it is deleted, leaving the set
+ * read-only here. Not the file as it is by then: a `takeover` on this machine
+ * may have stored a new pair while the marker was read, and that one is
+ * checked instead.
  * @param {string} bucket
  * @param {string} set
  * @param {string} claimPath - The set's `claim` file
  * @returns {Promise<void>}
  */
 export async function assertHeld(bucket, set, claimPath) {
-  const { held, mine, info } = await holding(bucket, set, claimPath);
-  if (held) {
-    return;
+  let text = claimText(claimPath);
+  for (;;) {
+    const info = await readRemoteInfo(bucket, set);
+    const mine = parseClaim(text);
+    if (matches(mine, info)) {
+      return;
+    }
+    const now = claimText(claimPath);
+    if (now === text) {
+      rmSync(claimPath, { force: true });
+      throw notHeldError(set, info?.owner, Boolean(mine));
+    }
+    text = now;
   }
-  if (mine) {
-    rmSync(claimPath);
-  }
-  throw notHeldError(set, info?.owner, Boolean(mine));
 }
 
 /**
@@ -242,7 +269,7 @@ export async function assertHeld(bucket, set, claimPath) {
  * @param {string} set
  * @param {string | undefined} holder - The marker's `OWNER`, if it has one
  * @param {boolean} lost - This machine held the set until now
- * @returns {Error}
+ * @returns {NotHeldError}
  */
 const notHeldError = (set, holder, lost) => {
   const state = holder
@@ -252,7 +279,7 @@ const notHeldError = (set, holder, lost) => {
     : lost
       ? `no longer has a holder in its bucket`
       : `has no holder in its bucket`;
-  return new Error(
+  return new NotHeldError(
     `Backup set '${set}' ${state}. This machine can't back it up or forget its ` +
       `snapshots, only list and restore it.\n\n` +
       `To make this machine the holder` +
@@ -261,6 +288,7 @@ const notHeldError = (set, holder, lost) => {
         : "") +
       `:\n` +
       `  ${shellCommand(`s3cab takeover ${set}`)}`,
+    holder,
   );
 };
 

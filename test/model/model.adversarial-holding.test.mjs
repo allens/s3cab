@@ -3,6 +3,7 @@ import {
   cpSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
@@ -23,10 +24,8 @@ import {
   writeSet,
 } from "./harness/seam.mjs";
 
-// An adversarial read of 4e10c04b: how a machine holds a set. Each test
-// asserts what the holder rule says is true, on a sequence the existing tests
-// don't reach. Its endpoint finding is pinned in src/lib/env.test.mjs, where
-// the S3 library's own endpoint choice is not mocked.
+// How a machine holds a set (ADR-0108), across machines and the commands that
+// change or check the holder, on sequences one command's tests don't reach.
 
 const BUCKET = "model-bucket";
 
@@ -82,10 +81,12 @@ const makeSet = async (root, set, dirName) => {
  * A bucket key's text, or `undefined` when the key is absent.
  * @param {string} key
  */
-const textAt = async (key) =>
-  (await fake.peekBytes(BUCKET, key))?.toString("utf8");
+const textAt = async (key) => {
+  const bytes = await fake.peekBytes(BUCKET, key);
+  return bytes?.toString("utf8");
+};
 
-describe("adversarial read of set holding and endpoint choice", () => {
+describe("set holding across machines", () => {
   it("forget doesn't delete a snapshot, or retire the set, once another machine has taken the set over", async () => {
     await using dir = await mkdtempDisposable(join("test", ".tmp"));
     const root = dir.path;
@@ -95,7 +96,7 @@ describe("adversarial read of set holding and endpoint choice", () => {
     const { snapshot: name } = await backup("photos");
     const key = `snapshots/photos/${name}.tsv.gz`;
 
-    // Machine A's forget has passed its one holder check and is listing the
+    // Machine A's forget has passed its first holder check and is listing the
     // set's snapshots. Machine B takes the set over now: at a terminal this is
     // any moment of the whole-bucket scan or the y/N prompt that follow.
     const realList = fake.listObjects.bind(fake);
@@ -126,6 +127,50 @@ describe("adversarial read of set holding and endpoint choice", () => {
       await textAt("snapshots/photos.info"),
       claimB,
       "machine A removed the marker machine B wrote",
+    );
+  });
+
+  it("forget leaves the set, and records what it deleted, when another machine takes it over inside the retire lock", async () => {
+    await using dir = await mkdtempDisposable(join("test", ".tmp"));
+    const root = dir.path;
+    useHome(root, "mA");
+    const data = await makeSet(root, "photos", "data");
+    writeFileSync(join(data, "a.txt"), "alpha");
+    const { snapshot: name } = await backup("photos");
+    const key = `snapshots/photos/${name}.tsv.gz`;
+
+    // Machine A's forget has deleted the set's last snapshot and, holding the
+    // retire lock, lists what is left. Machine B takes the set over now.
+    const realList = fake.listObjects.bind(fake);
+    let armed = true;
+    /** @type {string | undefined} */
+    let claimB;
+    fake.listObjects = async function* (uri) {
+      const deleted = !(await fake.peekBytes(BUCKET, key));
+      if (armed && deleted && uri.endsWith("/snapshots/photos/")) {
+        armed = false;
+        const homeA = process.env.S3CAB_HOME;
+        useHome(root, "mB");
+        clockHolder.current.advance(MINUTE_MS);
+        const taken = await takeover("photos", [], { bucket: BUCKET });
+        claimB = readFileSync(taken.claimPath, "utf8");
+        process.env.S3CAB_HOME = homeA;
+      }
+      yield* realList(uri);
+    };
+    await forget([name], { set: "photos", force: true });
+
+    assert.ok(claimB, "machine B took the set over inside the retire lock");
+    assert.equal(
+      await textAt("snapshots/photos.info"),
+      claimB,
+      "machine A removed the marker machine B wrote",
+    );
+    assert.ok(
+      readdirSync(readSet("photos").dir).some((file) =>
+        file.startsWith("forget-unrestorable-"),
+      ),
+      "machine A kept no record of the snapshot it deleted",
     );
   });
 
@@ -210,6 +255,27 @@ describe("adversarial read of set holding and endpoint choice", () => {
     assert.match(
       refusal?.message ?? "",
       /s3cab takeover photos --bucket model-bucket\n {2}s3cab forget --set photos <snapshot>/,
+    );
+  });
+
+  it("a machine that never had a set whose snapshots were lost can take it over", async () => {
+    await using dir = await mkdtempDisposable(join("test", ".tmp"));
+    const root = dir.path;
+    useHome(root, "mA");
+    const data = await makeSet(root, "photos", "data");
+    writeFileSync(join(data, "a.txt"), "alpha");
+    const { snapshot: lost } = await backup("photos");
+    await fake.deleteKey(BUCKET, "snapshots/photos.info");
+    await fake.deleteKey(BUCKET, `snapshots/photos/${lost}.tsv.gz`);
+
+    // The first step of the route `cleanup` and `setup` name for retiring it.
+    useHome(root, "mC");
+    clockHolder.current.advance(MINUTE_MS);
+    const taken = await takeover("photos", [], { bucket: BUCKET });
+
+    assert.equal(
+      readFileSync(taken.claimPath, "utf8"),
+      await textAt("snapshots/photos.info"),
     );
   });
 

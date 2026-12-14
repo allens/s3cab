@@ -86,7 +86,7 @@ diagram is repeated here because the design points below lean on it.)
 ~/.s3cab/
   sets/
     photos/
-      claim              # the OWNER + CLAIMED this machine wrote; present = it holds the set
+      claim              # the OWNER + CLAIMED this machine wrote, while it holds the set
       dirs.txt           # member directories, one absolute path per line
       env                # S3CAB_BUCKET=… + how to reach it (profile or keys)
       exclude.txt        # optional; patterns applied relative to each member dir
@@ -140,8 +140,10 @@ check — there are **no** bucket-less, local-only sets. (Offline `snapshot`/`co
 still work after a one-time online set-up; only creating, attaching or taking over a set
 needs connectivity.)
 
-`setup --set <name> --bucket <b> <dir>...` refuses a name the bucket already has (a marker, or
-snapshots without one), naming its holder and suggesting `reattach`. Otherwise it claims the
+`setup --set <name> --bucket <b> <dir>...` refuses a name the bucket already has (a marker,
+snapshots without one, or s3cab's config copy alone, once the set's snapshots were lost),
+naming its holder and suggesting `reattach`, or for a lost set the routes to upload its
+snapshots again or retire it. Otherwise it claims the
 name by creating `snapshots/<name>.info` with a conditional PUT (first writer wins), writes
 the local set with its `claim`, and publishes its `dirs.txt`/`exclude.txt` to
 `.s3cab/sets/<name>/`.
@@ -155,7 +157,9 @@ set would interleave their trees, so the latest snapshot could be either machine
 `s3cab reattach <set> [--bucket <bucket>]` attaches a set that already exists in the bucket,
 **read-only**, or refreshes one already attached: it pulls the snapshots this machine lacks and
 nothing else, writing neither config nor `.info`. `--bucket` is needed only the first time.
-Needing neither `.s3cab/` config nor `.info`, it attaches a set another client wrote. It does
+Needing neither `.s3cab/` config nor `.info`, it attaches a set another client wrote; needing no
+snapshots either, it attaches one only s3cab's config copy names, so a lost set can be retired
+from any machine. It does
 **not** download the backed-up file contents (that is `restore`); the snapshot files are what
 let `list`/`compare` run offline afterwards
 ([ADR-0027](../adr/0027-compare-local-only-adoption-syncs-manifests.md)).
@@ -165,12 +169,12 @@ let `list`/`compare` run offline afterwards
 from `.s3cab/sets/<set>/` wherever this machine has no file of its own, then rewrites `OWNER`
 and `CLAIMED`, keeping `CREATED`, or creates the marker if the set has none. No prompt: it
 deletes nothing, the old holder can take the set back the same way, and the output names the
-machine it took over from. On a set it already holds it claims again, with a new `CLAIMED`, so a
-copy of its `claim` on a cloned machine or a restored home stops matching.
+machine it took over from. On a set it already holds it pulls nothing and claims again, with a
+new `CLAIMED`, so a copy of its `claim` on a cloned machine or a restored home stops matching.
 
 This machine keeps the `OWNER` and `CLAIMED` it wrote in `~/.s3cab/sets/<set>/claim`. `backup`,
 `upload --snapshot` and `forget` refuse a set whose marker no longer matches it, naming
-`takeover`, and delete the stale `claim`. `backup` checks when it starts as well as immediately
+`takeover`, and delete the stale or empty `claim`. `backup` checks when it starts as well as immediately
 before publishing, so a refusal costs seconds rather than a hashing pass. The pair is compared
 as text and never recomputed, so a renamed machine never locks its holder out.
 

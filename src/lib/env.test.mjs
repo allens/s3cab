@@ -228,6 +228,19 @@ describe("a set's endpoint over the shell's", () => {
 
     assert.equal(await customEndpoint(), "https://set.example");
   });
+
+  it("a set's AWS_ENDPOINT_URL_S3 leaves the shell's AWS_ENDPOINT_URL for the other services", async () => {
+    await using dir = await mkTmpDir();
+    const t = await setup(dir.path);
+    process.env.AWS_CONFIG_FILE = join(dir.path, "config");
+    process.env.AWS_ENDPOINT_URL = "https://shell.example";
+    t.set("media", "S3CAB_BUCKET=b\nAWS_ENDPOINT_URL_S3=https://set.example\n");
+
+    t.loadSet("media");
+
+    assert.equal(await customEndpoint(), "https://set.example");
+    assert.equal(process.env.AWS_ENDPOINT_URL, "https://shell.example");
+  });
 });
 
 describe("envSource", () => {

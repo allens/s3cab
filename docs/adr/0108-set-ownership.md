@@ -62,13 +62,15 @@ s3cab:
    set another client wrote unaided.
 8. **`s3cab takeover <set> [--bucket <bucket>]` makes this machine the holder**: it attaches the
    set if needed, refreshes, pulls `dirs.txt` and `exclude.txt` from `.s3cab/` wherever no local
-   file exists, then claims. On a set this machine already holds it claims again, with a new
-   `CLAIMED`, so a copy of the pair elsewhere stops matching: the one way to part a clone from
-   its original (amended 2026-12-13; it did nothing). No prompt: it deletes nothing, the old
-   holder can take the set back, and the output names the machine it took over from.
+   file exists, then claims. On a set this machine already holds it pulls nothing and claims
+   again, with a new `CLAIMED`, so a copy of the pair elsewhere stops matching: the one way to
+   part a clone from its original (amended 2026-12-13; it did nothing). No prompt: it deletes
+   nothing, the old holder can take the set back, and the output names the machine it took over
+   from.
 9. **s3cab's stored pair is `~/.s3cab/sets/<set>/claim`**, the text it wrote to `.info`, read with
-   the same reader. Its presence means this machine holds the set. A backup refused because
-   another machine took over deletes it.
+   the same reader. This machine holds the set while the pair matches `.info`. A holder check
+   that finds it doesn't, or finds the file empty, deletes it (amended 2026-12-13: only a
+   non-empty pair was deleted).
 10. **`backup`, `upload --snapshot` and `forget` refuse on a set this machine doesn't hold**, naming
     `takeover`; `backup` checks when it starts too, so a refusal costs seconds rather than a pass.
     `setup` refuses a name the bucket has: a `.info`, snapshots, or s3cab's config under

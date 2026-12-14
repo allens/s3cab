@@ -60,9 +60,11 @@ export async function takeover(name, directories = [], options = {}) {
   console.warn(`Taking over '${name}'…`);
   const { set, info, held } = await attachSet(name, options.bucket);
 
-  // A file this machine already has is its own say on what to back up.
-  const needDirs = !existsSync(set.dirsPath);
-  const needExclude = readSetExclude(name) === undefined;
+  // A file this machine already has is its own say on what to back up, and on
+  // a set it holds so is a missing one: the bucket's copy may predate its
+  // removal.
+  const needDirs = !held && !existsSync(set.dirsPath);
+  const needExclude = !held && readSetExclude(name) === undefined;
   let pulledDirs = false;
   if (needDirs || needExclude) {
     const { dirs, exclude } = await readSetConfig(set.bucket, name);

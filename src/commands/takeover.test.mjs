@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtempDisposable } from "node:fs/promises";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
@@ -28,6 +28,13 @@ mock.module("../lib/s3.mjs", {
       }
       texts.set(uri, content);
       return true;
+    },
+    listObjects: async function* (/** @type {string} */ uri) {
+      for (const key of texts.keys()) {
+        if (key.startsWith(uri)) {
+          yield { Key: key.slice("s3://b/".length) };
+        }
+      }
     },
   }),
 });
@@ -130,6 +137,7 @@ describe("takeover", () => {
     // config. The conditional create stands in for the rewrite.
     await using dir = await mkTmpDir();
     useTempHome(dir.path);
+    texts.set("s3://b/snapshots/photos/20260801T0900.tsv.gz", "");
 
     const set = await takeover("photos", [], { bucket: "b" });
 
@@ -163,6 +171,8 @@ describe("takeover", () => {
     const mine = `OWNER=${me}\nCLAIMED=2026-01-01T00:00:00.000Z\nCREATED=2025-06-01T00:00:00.000Z\n`;
     texts.set(INFO, mine);
     writeFileSync(here.claimPath, mine);
+    // The bucket's copy predates the user removing exclude.txt here.
+    texts.set(EXCLUDE, "*.tmp\n");
 
     await takeover("photos", [], {});
 
@@ -172,5 +182,6 @@ describe("takeover", () => {
     assert.notEqual(info.CLAIMED, "2026-01-01T00:00:00.000Z");
     assert.equal(readFileSync(here.claimPath, "utf8"), texts.get(INFO));
     assert.match(warnings.join("\n"), /Claimed 'photos' again/);
+    assert.equal(existsSync(here.excludePath), false, "exclude.txt came back");
   });
 });
