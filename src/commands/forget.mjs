@@ -24,6 +24,7 @@ import {
   referencedObjects,
 } from "../lib/remote.mjs";
 import { isInteractive, shellCommand, styleEnabled } from "../lib/style.mjs";
+import { userAtMachine } from "../lib/user-at-machine.mjs";
 
 /** @import { Lock } from "../lib/locks.mjs" */
 
@@ -344,6 +345,14 @@ function takeOutParagraph(set, snapshots, outcome) {
     return `Set '${set.name}' has a snapshot in the bucket again, so it stays.\n\n`;
   }
   const { holder } = outcome.notHeld;
+  if (holder === userAtMachine()) {
+    // A cloned machine or a restored `~/.s3cab` keeps this machine's name.
+    return (
+      `Set '${set.name}' stays in the bucket: a cloned machine or a restored ` +
+      `~/.s3cab with a copy of this machine's claim took it over while this ` +
+      `ran, under this machine's own name, ${holder}.\n\n`
+    );
+  }
   if (holder) {
     return `Set '${set.name}' stays in the bucket: ${holder} took it over while this ran.\n\n`;
   }
@@ -469,8 +478,9 @@ const backupRunningParagraph = (set, snapshots, uploads) =>
 
 /**
  * The keys `removeRemoteSet` left in a set's folder, which s3cab didn't write:
- * they still name the set, so `verify` and `cleanup` see it until they go, and
- * nothing else tells the user which they are. Empty when none is left.
+ * they still name the set, so `verify` and `cleanup` see it and `setup` refuses
+ * its name until they go, and nothing else tells the user which they are.
+ * Empty when none is left.
  * @param {ReturnType<typeof loadSet>} set
  * @param {string[]} stray
  * @returns {string}
@@ -483,7 +493,8 @@ function strayParagraph(set, stray) {
   return (
     `${one ? "This file" : "These files"} in the set's folder, which s3cab ` +
     `didn't write, still ${one ? "names" : "name"} set '${set.name}', so verify ` +
-    `and cleanup see the set until you move or remove ${one ? "the file" : "them"}:\n` +
+    `and cleanup see the set, and setup refuses its name, until you move or ` +
+    `remove ${one ? "the file" : "them"}:\n` +
     stray.map((key) => `  s3://${set.bucket}/${key}`).join("\n") +
     `\n\n`
   );

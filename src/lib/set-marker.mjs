@@ -12,7 +12,7 @@ import { userAtMachine } from "./user-at-machine.mjs";
 //   snapshots/<set>.info            the format's ownership marker: OWNER, CLAIMED, CREATED
 //   .s3cab/sets/<set>/dirs.txt      s3cab's copy of the member directories, in its own
 //   .s3cab/sets/<set>/exclude.txt   client folder (ADR-0107); exclude.txt only if the set has one
-//   ~/.s3cab/sets/<set>/claim       the text this machine wrote to `.info`: present = it holds the set
+//   ~/.s3cab/sets/<set>/claim       the text this machine wrote to `.info`: it holds the set while they match
 //
 // The set's `env` is never uploaded: it may hold credentials, and the secret boundary is
 // the push list in `pushSetConfig`, not where the files sit.
@@ -272,21 +272,30 @@ export async function assertHeld(bucket, set, claimPath) {
  * @returns {NotHeldError}
  */
 const notHeldError = (set, holder, lost) => {
-  const state = holder
-    ? lost
+  let state = lost
+    ? `no longer has a holder in its bucket`
+    : `has no holder in its bucket`;
+  let instead = "";
+  if (holder === userAtMachine()) {
+    // A cloned machine or a restored `~/.s3cab` keeps this machine's name.
+    state = lost
+      ? `has been taken over by ${holder}, this machine's own name, under ` +
+        `another claim: a cloned machine or a restored ~/.s3cab has a copy of ` +
+        `this machine's claim, or a takeover here stopped part-way`
+      : `is held by ${holder}, this machine's own name, but this machine ` +
+        `keeps no claim for it: it lost its claim (a reinstall or a new ` +
+        `~/.s3cab), a cloned machine or a restored ~/.s3cab has a copy of it, ` +
+        `or a takeover here stopped part-way`;
+  } else if (holder) {
+    state = lost
       ? `has been taken over by ${holder}`
-      : `is held by ${holder}, not this machine`
-    : lost
-      ? `no longer has a holder in its bucket`
-      : `has no holder in its bucket`;
+      : `is held by ${holder}, not this machine`;
+    instead = `, so that ${holder}'s backups of it are refused instead`;
+  }
   return new NotHeldError(
     `Backup set '${set}' ${state}. This machine can't back it up or forget its ` +
       `snapshots, only list and restore it.\n\n` +
-      `To make this machine the holder` +
-      (holder
-        ? `, so that ${holder}'s backups of it are refused instead`
-        : "") +
-      `:\n` +
+      `To make this machine the holder${instead}:\n` +
       `  ${shellCommand(`s3cab takeover ${set}`)}`,
     holder,
   );
@@ -371,6 +380,33 @@ export async function listConfiguredSets(bucket) {
     }
   }
   return names;
+}
+
+/**
+ * What besides a marker and snapshots still names one set: the keys under
+ * `snapshots/<set>/`, and whether s3cab's copy of its config is there. The
+ * same keys `listRemoteSets` and `listConfiguredSets` count, for one set,
+ * without listing every set's.
+ * @param {string} bucket
+ * @param {string} set
+ * @returns {Promise<{ folder: string[], config: boolean }>}
+ */
+export async function keysNamingSet(bucket, set) {
+  /** @type {string[]} */
+  const folder = [];
+  for await (const { Key = "" } of listObjects(
+    `s3://${bucket}/snapshots/${set}/`,
+  )) {
+    folder.push(Key);
+  }
+  let config = false;
+  for await (const { Key } of listObjects(
+    `s3://${bucket}/${remoteConfigPrefix(set)}`,
+  )) {
+    config = Boolean(Key);
+    break;
+  }
+  return { folder, config };
 }
 
 /**

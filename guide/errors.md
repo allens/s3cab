@@ -108,6 +108,13 @@ See [non-AWS providers](aws.md#non-aws-providers).
 `s3cab provider --keys` asks for two things and got one. When you pipe the keys in, send the
 ID and the secret as two lines.
 
+### Your environment turns off the endpoint s3cab sends this set's requests to
+
+The set names its own endpoint, but `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true` in your
+environment tells the S3 library to ignore every configured endpoint, so the requests would go
+to AWS instead. s3cab doesn't drop the variable for you, because it turns off the endpoints of
+the other AWS services too, such as the one that signs you in. Remove it, or set it to `false`.
+
 ## Backup sets
 
 ### Unknown backup set: …
@@ -151,6 +158,15 @@ machine that held the set still has them, upload them again from there. Otherwis
 set from any machine: `takeover` it with `--bucket`, then run `forget` at a terminal, which asks
 before taking the set out. Both are in the message. See
 [the safety rules](maintenance.md#the-safety-rules).
+
+### Backup set '…' already exists in bucket '…', but it has no snapshots: only … which s3cab didn't write, name it:
+
+The set's folder in the bucket holds files s3cab didn't write, and no snapshot: a folder made
+in the provider's console, a note, or what a delete outside s3cab left behind. Only you can
+tell which. If the set had snapshots that were removed, upload them again from the machine
+that has them, as the message shows. Otherwise move or delete the files it lists, then run
+`setup` again. Retiring the set wouldn't free the name, since s3cab leaves files it didn't
+write where they are.
 
 ### No backup set '…' in bucket '…'.
 
@@ -199,8 +215,11 @@ Only one machine at a time backs up a set: its holder. Any other machine with th
 can list it and restore from it, but its backups and forgets are refused. The middle of the
 line says why this machine isn't the holder: the set "is held by …, not this machine", "has
 been taken over by …" when another machine took it from this one, or "has no holder in its
-bucket" or "no longer has a holder in its bucket" when nothing holds it. To make this machine
-the holder, run `s3cab takeover photos`. See
+bucket" or "no longer has a holder in its bucket" when nothing holds it. When the holder it
+names is this machine's own name, the claim this machine keeps doesn't match: a cloned machine
+or a restored `~/.s3cab` has a copy of it, this machine lost its own (a reinstall), or a
+`takeover` here stopped part-way. The message says which of those can apply. To make this
+machine the holder, run `s3cab takeover photos`. See
 [restoring onto a fresh machine](restore.md#restoring-onto-a-fresh-machine) and
 [who holds a set](format.md#who-holds-a-set).
 

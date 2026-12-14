@@ -1,7 +1,8 @@
 # Set ownership: `snapshots/<set>.info`, a read-only `reattach`, and `takeover`
 
 **Status:** accepted & implemented (2026-10-14); amended 2026-12-13 (§4's empty pair, §8's
-`takeover` on a held set, §9's empty claim file, §10's names `setup` refuses). Partly supersedes
+`takeover` on a held set, §9's empty claim file, §10's names `setup` refuses) and 2026-12-14
+(§10's stray key and `takeover`'s warning). Partly supersedes
 [0013](0013-one-repository-one-bucket.md) (`sets/<set>/` leaves the layout; `.`-prefixed client
 folders join it), [0024](0024-set-name-is-the-whole-identity.md) (two live machines on one set
 stop being tolerated, `OWNER` stops being advisory, and its `sets/<set>/` marker goes; the set's
@@ -71,11 +72,14 @@ s3cab:
    that finds it doesn't, or finds the file empty, deletes it.
 10. **`backup`, `upload --snapshot` and `forget` refuse on a set this machine doesn't hold**, naming
     `takeover`; `backup` checks when it starts too, so a refusal costs seconds rather than a pass.
-    `setup` refuses a name the bucket has: a `.info`, snapshots, or s3cab's config under
-    `.s3cab/sets/<set>/`, which alone still names a set whose `snapshots/<set>` keys all went.
-    It points at `reattach`, or, for a name only the config holds, at
-    `takeover` followed by `upload --snapshot` or by `forget`. `reattach` and `takeover` accept
-    such a set, so any machine can retire it. `list`
+    `setup` refuses a name the bucket has: a `.info`, any key under `snapshots/<set>/`, or
+    s3cab's config under `.s3cab/sets/<set>/`, which alone still names a set whose
+    `snapshots/<set>` keys all went. It points at `reattach`; for a name only the config
+    holds, at `takeover` followed by `upload --snapshot` or by `forget`; and for one only
+    keys s3cab didn't write hold, at those keys, which retiring the set leaves. `reattach`
+    and `takeover` accept such a set, so any machine can retire it, and `takeover` on a set
+    with no snapshot warns that backing it up lets `cleanup` delete what lost snapshots
+    referenced. `list`
     stays offline, so for a read-only set it names who last backed it up, from its latest
     snapshot's `@SNAPSHOT BY`; `reattach` reads the holder from `.info`.
 

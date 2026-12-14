@@ -105,8 +105,8 @@ function applyEnvLayer(path, label) {
   if (Object.keys(values).length === 0) {
     return;
   }
-  appliedEnvFiles.add(path);
   applyEnv(values, label);
+  appliedEnvFiles.add(path);
 }
 
 /**
@@ -147,11 +147,23 @@ function unsetEnv(names) {
  * set's `AWS_ENDPOINT_URL` replaces an exported `AWS_ENDPOINT_URL_S3`, which
  * the S3 library would otherwise take first (`customEndpoint`, s3.mjs); its
  * `AWS_ENDPOINT_URL_S3` leaves the shell's `AWS_ENDPOINT_URL` for the other
- * services, such as STS.
+ * services, such as STS. Either spelling is refused under
+ * `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true`, which makes the library ignore
+ * both. Not by dropping that variable: it turns off every service's configured
+ * endpoint, so dropping it would send STS to endpoints the user turned off.
  * @param {NodeJS.Dict<string>} values
  * @param {string} label - e.g. `set 'photos' config`
  */
 export function applyEnv(values, label) {
+  const ignored =
+    values.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS ??
+    process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS;
+  if (
+    (values.AWS_ENDPOINT_URL || values.AWS_ENDPOINT_URL_S3) &&
+    ignored === "true"
+  ) {
+    throw ignoredEndpointError(label);
+  }
   if (values.AWS_ACCESS_KEY_ID || values.AWS_SECRET_ACCESS_KEY) {
     unsetEnv(credentialVariables);
   }
@@ -163,6 +175,20 @@ export function applyEnv(values, label) {
     envSources.set(key, label);
   }
 }
+
+/**
+ * The error for an endpoint the environment turns off.
+ * @param {string} label - Where the endpoint came from
+ * @returns {Error}
+ */
+const ignoredEndpointError = (label) =>
+  new Error(
+    `Your environment turns off the endpoint s3cab sends this set's requests ` +
+      `to, so they would go to AWS instead (AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true, ` +
+      `with an endpoint from ${label}).\n\n` +
+      `Remove AWS_IGNORE_CONFIGURED_ENDPOINT_URLS from your environment, or set ` +
+      `it to false, then run the command again.`,
+  );
 
 /**
  * Where an effective environment variable came from — the label `envSources`

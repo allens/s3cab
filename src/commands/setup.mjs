@@ -8,7 +8,7 @@ import { listRemoteSnapshots } from "../lib/remote.mjs";
 import {
   claimRemoteSet,
   freshInfo,
-  listConfiguredSets,
+  keysNamingSet,
   pushSetConfig,
   readRemoteInfo,
   writeClaim,
@@ -253,6 +253,28 @@ const lostSetError = (name, bucket) =>
   );
 
 /**
+ * The error for a name only keys s3cab didn't write still hold: a folder made
+ * in a console, a note, or what a delete outside s3cab left of the set. Only
+ * the user can tell which, and retiring the set keeps them, so list them.
+ * @param {string} name
+ * @param {string} bucket
+ * @param {string[]} keys
+ */
+const strayKeysError = (name, bucket, keys) =>
+  new Error(
+    `Backup set '${name}' already exists in bucket '${bucket}', but it has no ` +
+      `snapshots: only ${keys.length === 1 ? "this key" : "these keys"}, ` +
+      `which s3cab didn't write, ${keys.length === 1 ? "names" : "name"} it:\n` +
+      keys.map((key) => `  s3://${bucket}/${key}`).join("\n") +
+      `\n\nIf the set's snapshots were removed outside s3cab, upload them again ` +
+      `from the machine that has them, once for each:\n` +
+      `  ${shellCommand(`s3cab takeover ${name} --bucket ${bucket}`)}\n` +
+      `  ${shellCommand(`s3cab upload ${name} --snapshot <name>`)}\n` +
+      `Otherwise move or delete ${keys.length === 1 ? "it" : "them"}, then ` +
+      `run setup again.`,
+  );
+
+/**
  * Create a new set: claim the name in the bucket, then write it locally and
  * publish its config. Directories and `--bucket` are both required here.
  * @param {string} name
@@ -287,21 +309,23 @@ async function create(name, directories, options) {
 
   // Claim the name before writing anything locally ("first person wins"). If the
   // claim loses, nothing local was written — the gathered config lives only in
-  // this process's environment, so there is nothing to roll back. A set with
-  // snapshots already exists even with no marker (ADR-0108): another client may
-  // never have written one.
+  // this process's environment, so there is nothing to roll back. Any key that
+  // names the set takes the name (ADR-0108): another client may never have
+  // written a marker, and with no snapshot left, `cleanup` keeps what the lost
+  // ones referenced only while something still names the set.
   const existing = await listRemoteSnapshots(bucket, name);
   if (existing.length > 0) {
     throw collisionError(name, bucket, await readRemoteInfo(bucket, name));
   }
-  // s3cab's config copy still names a set whose `snapshots/<set>` keys all
-  // went, and `cleanup` keeps what they referenced only while some set does.
-  const configured = await listConfiguredSets(bucket);
-  if (configured.has(name)) {
+  const { folder, config } = await keysNamingSet(bucket, name);
+  if (config || folder.length > 0) {
     const marker = await readRemoteInfo(bucket, name);
-    throw marker
-      ? collisionError(name, bucket, marker)
-      : lostSetError(name, bucket);
+    if (marker) {
+      throw collisionError(name, bucket, marker);
+    }
+    throw config
+      ? lostSetError(name, bucket)
+      : strayKeysError(name, bucket, folder);
   }
   const info = freshInfo();
   const won = await claimRemoteSet(bucket, name, info);

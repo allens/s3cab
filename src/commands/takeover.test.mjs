@@ -38,9 +38,18 @@ mock.module("../lib/s3.mjs", {
     },
   }),
 });
+/** @type {string[]} the bucket's snapshots of the set */
+let snapshots = [];
+/** @type {Error | undefined} what listing them fails with, if it does */
+let listFailure;
 mock.module("../lib/remote.mjs", {
   exports: {
-    listRemoteSnapshots: async () => ["20260801T0900"],
+    listRemoteSnapshots: async () => {
+      if (listFailure) {
+        throw listFailure;
+      }
+      return snapshots;
+    },
     downloadRemoteSnapshots: async () => 0,
   },
 });
@@ -77,6 +86,8 @@ let warnings = [];
 beforeEach(() => {
   savedEnv = { ...process.env };
   texts.clear();
+  snapshots = ["20260801T0900"];
+  listFailure = undefined;
   warnings = [];
   mock.method(console, "warn", (/** @type {unknown[]} */ ...args) =>
     warnings.push(args.join(" ")),
@@ -147,6 +158,47 @@ describe("takeover", () => {
     assert.deepEqual(set.dirs, []);
     assert.match(warnings.join("\n"), /had no holder/);
     assert.match(warnings.join("\n"), /no member directories/);
+    assert.doesNotMatch(warnings.join("\n"), /has no snapshots/);
+  });
+
+  it("warns against backing up a set with neither a marker nor a snapshot, and names the ways out", async () => {
+    // Its first snapshot would let cleanup delete what the lost ones referenced.
+    await using dir = await mkTmpDir();
+    useTempHome(dir.path);
+    snapshots = [];
+    texts.set(DIRS, "D:\\Photos\n");
+
+    await takeover("photos", [], { bucket: "b" });
+
+    assert.match(
+      warnings.join("\n"),
+      /Set 'photos' has no snapshots in bucket 'b'\. If they were removed outside s3cab, don't back it up[\s\S]*\n {2}s3cab takeover photos\n {2}s3cab upload photos --snapshot <name>\n[\s\S]*\n {2}s3cab forget --set photos <snapshot>/,
+    );
+  });
+
+  it("warns the same when the marker outlived the snapshots", async () => {
+    // As `aws s3 rm --recursive s3://b/snapshots/photos/` leaves it.
+    await using dir = await mkTmpDir();
+    useTempHome(dir.path);
+    snapshots = [];
+    texts.set(INFO, BOBS);
+
+    await takeover("photos", [], { bucket: "b" });
+
+    assert.match(warnings.join("\n"), /Set 'photos' has no snapshots/);
+  });
+
+  it("leaves the marker as it was when listing the snapshots fails", async () => {
+    await using dir = await mkTmpDir();
+    useTempHome(dir.path);
+    texts.set(INFO, BOBS);
+    listFailure = new Error("throttled");
+
+    await assert.rejects(
+      () => takeover("photos", [], { bucket: "b" }),
+      /throttled/,
+    );
+    assert.equal(texts.get(INFO), BOBS);
   });
 
   it("keeps the dirs.txt and exclude.txt this machine already has", async () => {

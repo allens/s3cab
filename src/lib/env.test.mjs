@@ -241,6 +241,50 @@ describe("a set's endpoint over the shell's", () => {
     assert.equal(await customEndpoint(), "https://set.example");
     assert.equal(process.env.AWS_ENDPOINT_URL, "https://shell.example");
   });
+
+  for (const spelling of ["AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"]) {
+    it(`a set's ${spelling} is refused under AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true, which stays`, async () => {
+      // The library would send the set's requests to AWS. Dropping the
+      // variable would turn the other services' endpoints back on.
+      await using dir = await mkTmpDir();
+      const t = await setup(dir.path);
+      process.env.AWS_CONFIG_FILE = join(dir.path, "config");
+      process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = "true";
+      t.set("media", `S3CAB_BUCKET=b\n${spelling}=https://set.example\n`);
+
+      assert.throws(
+        () => t.loadSet("media"),
+        /turns off the endpoint[\s\S]*with an endpoint from set 'media'/,
+      );
+      assert.equal(process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS, "true");
+    });
+  }
+
+  it("a set refused under AWS_IGNORE_CONFIGURED_ENDPOINT_URLS loads in full once it goes", async () => {
+    await using dir = await mkTmpDir();
+    const t = await setup(dir.path);
+    process.env.AWS_CONFIG_FILE = join(dir.path, "config");
+    process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = "true";
+    t.set("media", "S3CAB_BUCKET=b\nAWS_ENDPOINT_URL_S3=https://set.example\n");
+    assert.throws(() => t.loadSet("media"));
+
+    delete process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS;
+    t.loadSet("media");
+
+    assert.equal(await customEndpoint(), "https://set.example");
+  });
+
+  it("a set with no endpoint of its own loads under AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true", async () => {
+    await using dir = await mkTmpDir();
+    const t = await setup(dir.path);
+    process.env.AWS_CONFIG_FILE = join(dir.path, "config");
+    process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = "true";
+    t.set("media", "S3CAB_BUCKET=b\n");
+
+    t.loadSet("media");
+
+    assert.equal(await customEndpoint(), undefined);
+  });
 });
 
 describe("envSource", () => {

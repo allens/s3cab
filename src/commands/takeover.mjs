@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { attachSet } from "../lib/attach.mjs";
 import { MissingArgError, ParseArgsError } from "../lib/error.mjs";
+import { listRemoteSnapshots } from "../lib/remote.mjs";
 import {
   claimRemoteSet,
   freshInfo,
@@ -76,6 +77,8 @@ export async function takeover(name, directories = [], options = {}) {
       writeSetExclude(name, exclude);
     }
   }
+  // Listed before the claim, so a failed LIST leaves the set as it was.
+  const snapshots = await listRemoteSnapshots(set.bucket, name);
 
   const claim = freshInfo(info?.created);
   if (info) {
@@ -100,6 +103,9 @@ export async function takeover(name, directories = [], options = {}) {
         ? `Took over '${name}' from ${info.owner}, whose backups of it will now be refused.`
         : `Claimed '${name}', which had no holder.`,
   );
+  if (snapshots.length === 0) {
+    console.warn(lostSnapshotsWarning(name, set.bucket));
+  }
   const taken = readSet(name);
   if (taken.dirs.length === 0) {
     console.warn(
@@ -119,3 +125,22 @@ export async function takeover(name, directories = [], options = {}) {
   }
   return taken;
 }
+
+/**
+ * A set taken over with no snapshot in the bucket: never backed up, or its
+ * snapshots went outside s3cab, marker or not. In the second case its next
+ * snapshot ends `cleanup`'s refusal to delete what only they referenced, the
+ * loss `setup` refuses the name over.
+ * @param {string} name
+ * @param {string} bucket
+ * @returns {string}
+ */
+const lostSnapshotsWarning = (name, bucket) =>
+  `Set '${name}' has no snapshots in bucket '${bucket}'. If they were removed ` +
+  `outside s3cab, don't back it up until they are uploaded again: its first ` +
+  `new snapshot lets 's3cab cleanup' delete everything only they referenced. ` +
+  `On the machine that has them, upload them again, once for each:\n` +
+  `  ${shellCommand(`s3cab takeover ${name}`)}\n` +
+  `  ${shellCommand(`s3cab upload ${name} --snapshot <name>`)}\n` +
+  `Or, to retire the set, run this at a terminal (any snapshot name will do):\n` +
+  `  ${shellCommand(`s3cab forget --set ${name} <snapshot>`)}`;

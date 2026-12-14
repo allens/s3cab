@@ -200,6 +200,8 @@ describe("set holding across machines", () => {
       /taken over/,
       "machine A still publishes to the set after machine B took it over",
     );
+    // A clone keeps A's name, so the refusal can't just name the holder.
+    await assert.rejects(backup("photos"), /this machine's own name/);
   });
 
   it("cleanup keeps what a set's lost snapshots referenced after another machine sets up the same name", async () => {
@@ -256,6 +258,63 @@ describe("set holding across machines", () => {
       refusal?.message ?? "",
       /s3cab takeover photos --bucket model-bucket\n {2}s3cab forget --set photos <snapshot>/,
     );
+  });
+
+  it("setup refuses the name of a set only a stray key still names", async () => {
+    await using dir = await mkdtempDisposable(join("test", ".tmp"));
+    const root = dir.path;
+    useHome(root, "mA");
+    const dataA = await makeSet(root, "photos", "dataA");
+    writeFileSync(join(dataA, "a.txt"), "alpha");
+    const { snapshot: lost } = await backup("photos");
+    const object = `objects/${sha256("alpha")}`;
+
+    // The snapshot, the marker and s3cab's config copy all go; a note dropped
+    // in the set's folder stays, and cleanup still refuses over the set.
+    await fake.deleteKey(BUCKET, "snapshots/photos.info");
+    await fake.deleteKey(BUCKET, `snapshots/photos/${lost}.tsv.gz`);
+    const keys = await fake.listAll(BUCKET);
+    for (const { key } of keys) {
+      if (key.startsWith(".s3cab/sets/photos/")) {
+        await fake.deleteKey(BUCKET, key);
+      }
+    }
+    await fake.putBytes(BUCKET, "snapshots/photos/notes.txt", "x");
+    await assert.rejects(
+      cleanup(BUCKET, { force: true }),
+      /'photos' has no snapshots in the bucket/,
+    );
+
+    useHome(root, "mB");
+    mkdirSync(join(root, "dataB"));
+    clockHolder.current.advance(MINUTE_MS);
+    await assert.rejects(
+      setup([join(root, "dataB")], { set: "photos", bucket: BUCKET }),
+      /only this key, which s3cab didn't write, names it:\n {2}s3:\/\/model-bucket\/snapshots\/photos\/notes\.txt\n/,
+    );
+    assert.ok(await fake.peekBytes(BUCKET, object));
+  });
+
+  it("setup names the folder a console made for a name no set ever had", async () => {
+    await using dir = await mkdtempDisposable(join("test", ".tmp"));
+    const root = dir.path;
+    useHome(root, "mA");
+    mkdirSync(join(root, "data"));
+    await fake.putBytes(BUCKET, "snapshots/photos/", "");
+
+    const refusal = await setup([join(root, "data")], {
+      set: "photos",
+      bucket: BUCKET,
+    }).then(
+      () => undefined,
+      (/** @type {Error} */ error) => error,
+    );
+
+    assert.match(
+      refusal?.message ?? "",
+      /only this key, which s3cab didn't write, names it:\n {2}s3:\/\/model-bucket\/snapshots\/photos\/\n[\s\S]*move or delete it/,
+    );
+    assert.doesNotMatch(refusal?.message ?? "", /snapshots are gone/);
   });
 
   it("a machine that never had a set whose snapshots were lost can take it over", async () => {
