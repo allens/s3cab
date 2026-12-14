@@ -12,7 +12,7 @@ import { userAtMachine } from "./user-at-machine.mjs";
 //   snapshots/<set>.info            the format's ownership marker: OWNER, CLAIMED, CREATED
 //   .s3cab/sets/<set>/dirs.txt      s3cab's copy of the member directories, in its own
 //   .s3cab/sets/<set>/exclude.txt   client folder (ADR-0107); exclude.txt only if the set has one
-//   ~/.s3cab/sets/<set>/claim       the text this machine wrote to `.info`: present = it holds the set
+//   ~/.s3cab/sets/<set>/claim       the text this machine wrote to `.info`: it holds the set while they match
 //
 // The set's `env` is never uploaded: it may hold credentials, and the secret boundary is
 // the push list in `pushSetConfig`, not where the files sit.
@@ -272,21 +272,28 @@ export async function assertHeld(bucket, set, claimPath) {
  * @returns {NotHeldError}
  */
 const notHeldError = (set, holder, lost) => {
-  const state = holder
-    ? lost
+  let state = lost
+    ? `no longer has a holder in its bucket`
+    : `has no holder in its bucket`;
+  let instead = "";
+  if (holder === userAtMachine()) {
+    // A cloned machine or a restored `~/.s3cab` keeps this machine's name.
+    state =
+      `${lost ? "has been taken over by" : "is held by"} ${holder}, this ` +
+      `machine's own name: another copy of this machine's claim holds it (a ` +
+      `cloned machine or a restored ~/.s3cab), or a takeover here stopped ` +
+      `part-way`;
+    instead = `, so that the other copy's backups of it are refused instead`;
+  } else if (holder) {
+    state = lost
       ? `has been taken over by ${holder}`
-      : `is held by ${holder}, not this machine`
-    : lost
-      ? `no longer has a holder in its bucket`
-      : `has no holder in its bucket`;
+      : `is held by ${holder}, not this machine`;
+    instead = `, so that ${holder}'s backups of it are refused instead`;
+  }
   return new NotHeldError(
     `Backup set '${set}' ${state}. This machine can't back it up or forget its ` +
       `snapshots, only list and restore it.\n\n` +
-      `To make this machine the holder` +
-      (holder
-        ? `, so that ${holder}'s backups of it are refused instead`
-        : "") +
-      `:\n` +
+      `To make this machine the holder${instead}:\n` +
       `  ${shellCommand(`s3cab takeover ${set}`)}`,
     holder,
   );
@@ -371,6 +378,21 @@ export async function listConfiguredSets(bucket) {
     }
   }
   return names;
+}
+
+/**
+ * The sets a bucket names, sorted: those with a key under `snapshots/`
+ * (`listRemoteSets`), and those only s3cab's config copy still names, whose
+ * `snapshots/<set>` keys all went. The sets `cleanup` counts, so `setup`
+ * refuses each one, and `reattach` and `takeover` accept it, so it can be
+ * retired.
+ * @param {string} bucket
+ * @returns {Promise<string[]>}
+ */
+export async function setsInBucket(bucket) {
+  const remote = await listRemoteSets(bucket);
+  const configured = await listConfiguredSets(bucket);
+  return [...configured.union(new Set(remote))].sort();
 }
 
 /**

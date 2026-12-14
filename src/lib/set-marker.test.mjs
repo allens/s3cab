@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtempDisposable } from "node:fs/promises";
+import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, it, mock } from "node:test";
 import { s3Seam } from "../../test/helpers/s3-seam.mjs";
@@ -221,6 +222,27 @@ describe("assertHeld", () => {
     remoteText[INFO] = MINE.replace("2026-01-01", "2026-02-02");
 
     await assert.rejects(() => assertHeld("b", "photos", claimPath));
+  });
+
+  it("says another copy of this machine's claim took the set when the holder has this machine's name", async () => {
+    // A cloned machine or a restored ~/.s3cab keeps this machine's name.
+    await using dir = await mkTmpDir();
+    const claimPath = join(dir.path, "claim");
+    const me = `${userInfo().username}@${hostname()}`;
+    writeFileSync(claimPath, `OWNER=${me}\nCLAIMED=early\nCREATED=x\n`);
+    remoteText[INFO] = `OWNER=${me}\nCLAIMED=later\nCREATED=x\n`;
+
+    await assert.rejects(
+      () => assertHeld("b", "photos", claimPath),
+      (/** @type {Error} */ error) => {
+        assert.match(
+          error.message,
+          /has been taken over by .+, this machine's own name: another copy of this machine's claim holds it/,
+        );
+        assert.match(error.message, /so that the other copy's backups/);
+        return true;
+      },
+    );
   });
 
   it("passes, keeping the new pair, when a takeover here stores one while the marker is read", async () => {

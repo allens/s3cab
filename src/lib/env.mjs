@@ -147,7 +147,8 @@ function unsetEnv(names) {
  * set's `AWS_ENDPOINT_URL` replaces an exported `AWS_ENDPOINT_URL_S3`, which
  * the S3 library would otherwise take first (`customEndpoint`, s3.mjs); its
  * `AWS_ENDPOINT_URL_S3` leaves the shell's `AWS_ENDPOINT_URL` for the other
- * services, such as STS.
+ * services, such as STS. Either spelling drops an exported
+ * `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS`, under which the library ignores both.
  * @param {NodeJS.Dict<string>} values
  * @param {string} label - e.g. `set 'photos' config`
  */
@@ -157,6 +158,9 @@ export function applyEnv(values, label) {
   }
   if (values.AWS_ENDPOINT_URL) {
     unsetEnv(["AWS_ENDPOINT_URL_S3"]);
+  }
+  if (values.AWS_ENDPOINT_URL || values.AWS_ENDPOINT_URL_S3) {
+    unsetEnv(["AWS_IGNORE_CONFIGURED_ENDPOINT_URLS"]);
   }
   Object.assign(process.env, values);
   for (const key of Object.keys(values)) {

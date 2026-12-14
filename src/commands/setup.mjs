@@ -8,9 +8,9 @@ import { listRemoteSnapshots } from "../lib/remote.mjs";
 import {
   claimRemoteSet,
   freshInfo,
-  listConfiguredSets,
   pushSetConfig,
   readRemoteInfo,
+  setsInBucket,
   writeClaim,
 } from "../lib/set-marker.mjs";
 import {
@@ -233,9 +233,10 @@ const collisionError = (name, bucket, info) => {
 };
 
 /**
- * The error for a name only s3cab's config copy still holds: its snapshots
- * and marker went outside s3cab. Name the two ways out, since attaching it
- * gives the user nothing to restore.
+ * The error for a name the bucket still has with neither a marker nor a
+ * snapshot, by s3cab's config copy or a stray key: its snapshots went outside
+ * s3cab. Name the two ways out, since attaching it gives the user nothing to
+ * restore.
  * @param {string} name
  * @param {string} bucket
  */
@@ -287,19 +288,15 @@ async function create(name, directories, options) {
 
   // Claim the name before writing anything locally ("first person wins"). If the
   // claim loses, nothing local was written — the gathered config lives only in
-  // this process's environment, so there is nothing to roll back. A set with
-  // snapshots already exists even with no marker (ADR-0108): another client may
-  // never have written one.
-  const existing = await listRemoteSnapshots(bucket, name);
-  if (existing.length > 0) {
-    throw collisionError(name, bucket, await readRemoteInfo(bucket, name));
-  }
-  // s3cab's config copy still names a set whose `snapshots/<set>` keys all
-  // went, and `cleanup` keeps what they referenced only while some set does.
-  const configured = await listConfiguredSets(bucket);
-  if (configured.has(name)) {
+  // this process's environment, so there is nothing to roll back. Any key that
+  // names the set takes the name (ADR-0108): another client may never have
+  // written a marker, and with no snapshot left, `cleanup` keeps what the lost
+  // ones referenced only while something still names the set.
+  const sets = await setsInBucket(bucket);
+  if (sets.includes(name)) {
     const marker = await readRemoteInfo(bucket, name);
-    throw marker
+    const existing = await listRemoteSnapshots(bucket, name);
+    throw marker || existing.length > 0
       ? collisionError(name, bucket, marker)
       : lostSetError(name, bucket);
   }

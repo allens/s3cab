@@ -74,7 +74,7 @@ Each snapshot records a few of these settings for whoever reads it later:
 - `@SET ENDPOINT` is the endpoint s3cab sends its requests to, when there is one:
   `AWS_ENDPOINT_URL_S3`, else `AWS_ENDPOINT_URL`, else `endpoint_url` in your `~/.aws/config`
   profile. An empty variable counts as unset, and `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=true`
-  turns all three off.
+  turns all three off, unless the set's own `env` names the endpoint.
 
 ### Its copy in the bucket
 

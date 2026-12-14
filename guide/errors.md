@@ -199,8 +199,10 @@ Only one machine at a time backs up a set: its holder. Any other machine with th
 can list it and restore from it, but its backups and forgets are refused. The middle of the
 line says why this machine isn't the holder: the set "is held by …, not this machine", "has
 been taken over by …" when another machine took it from this one, or "has no holder in its
-bucket" or "no longer has a holder in its bucket" when nothing holds it. To make this machine
-the holder, run `s3cab takeover photos`. See
+bucket" or "no longer has a holder in its bucket" when nothing holds it. When the holder it
+names is this machine's own name, another copy of this machine's claim holds the set: a cloned
+machine, or a `~/.s3cab` restored somewhere else. To make this machine the holder, run
+`s3cab takeover photos`. See
 [restoring onto a fresh machine](restore.md#restoring-onto-a-fresh-machine) and
 [who holds a set](format.md#who-holds-a-set).
 

@@ -183,11 +183,11 @@ The rules for writers:
   - A set with neither is new, even one a machine held before and still keeps a pair for,
     and claiming it is a new claim. s3cab claims only when a set is set up or taken over,
     so its backup of such a set is refused, and names `s3cab takeover`.
-  - s3cab's `setup` also refuses a name its copy of a set's config under `.s3cab/` still
-    names. That copy is all that names a set whose `snapshots/<set>` keys all went, and
-    every clean-up [refuses](#deleting) over such a set: a new set of that name would end
-    the refusal, and the clean-up would delete what the lost snapshots referenced.
-    `s3cab takeover` reaches the set, so any machine can retire it.
+  - s3cab's `setup` also refuses a name its copy of a set's config under `.s3cab/`, or any
+    other key under `snapshots/<set>/`, still names. Those are all that name a set whose
+    snapshots all went, and every clean-up [refuses](#deleting) over such a set: a new set
+    of that name would end the refusal, and the clean-up would delete what the lost
+    snapshots referenced. `s3cab takeover` reaches the set, so any machine can retire it.
   - Claim whenever you like before the first snapshot's upload, though a name refused
     before the walk saves a run that would only be refused at its end. A tool with no
     set-up step claims in its first backup, once the [upload lock](#locks) naming the set
