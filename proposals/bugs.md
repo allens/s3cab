@@ -611,11 +611,6 @@ refusal; `backup ""` falls to the only set. macOS not run.</sub>
   `backup` read that server's missing `.info` and delete the real pair; back on AWS the
   machine must take its own set over. guide/format.md says to key the pair by set, bucket and
   endpoint. Unmeasured.
-- **`forget` of a set's last snapshots doesn't say the set stayed** (review of
-  [#525](https://github.com/allens/s3cab/pull/525)). When a backup publishes before the
-  retire lock, `takeOut` in `src/commands/forget.mjs` returns `{ left }`, and the closing
-  message handles only `stray` and `uploads`, after the prompt said the set would leave the
-  bucket too. The no-snapshot `retire` path reports it. Nothing is lost.
 - **`provider` shows and guards only the endpoint a set's own file names** (review of
   [#545](https://github.com/allens/s3cab/pull/545)). `readProviderConfig` in
   `src/lib/provider.mjs` reads the set's `env` alone, but requests go wherever the S3 library

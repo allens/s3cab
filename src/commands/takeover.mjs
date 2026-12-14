@@ -31,9 +31,9 @@ import { shellCommand } from "../lib/style.mjs";
  *
  * No prompt: it deletes nothing, the old holder can take the set back the same
  * way, and the output names the machine it took over from. On a set this
- * machine already holds it claims it again, with a new `CLAIMED`, so a copy of
- * this machine's claim elsewhere (a cloned machine, a restored `~/.s3cab`)
- * stops matching.
+ * machine already holds it pulls nothing and claims it again, with a new
+ * `CLAIMED`, so a copy of this machine's claim elsewhere (a cloned machine, a
+ * restored `~/.s3cab`) stops matching.
  *
  * @param {string} [name] - The set's name (required)
  * @param {string[]} [directories] - Rejected: a set's directories are edited in its `dirs.txt`

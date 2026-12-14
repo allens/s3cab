@@ -316,6 +316,27 @@ describe("forget command", () => {
     assert.equal(auditRecords().length, 1);
   });
 
+  it("says how to take out a set left with no holder after the deletes", async () => {
+    // `cleanup` refuses over a set with no snapshots and no holder.
+    notHeld = new NotHeldError("no holder", undefined);
+    checksBeforeRefusal = 2;
+    const warned = mock.method(console, "warn", () => {});
+    await forget(["20260612T0915", "20260611T0915"], {
+      set: "photos",
+      force: true,
+    });
+    const said = warned.mock.calls
+      .map(({ arguments: [text] }) => text)
+      .join("\n");
+    warned.mock.restore();
+
+    assert.deepEqual(removedSets, []);
+    assert.match(
+      said,
+      /Set 'photos' stays in the bucket with no holder[\s\S]*\n {2}s3cab takeover photos\n {2}s3cab forget --set photos <snapshot>\n\nRecord of this removal/,
+    );
+  });
+
   it("refuses to take out a set with no snapshots once another machine took it over", async () => {
     remoteSnapshots = [];
     notHeld = new NotHeldError("taken over", "bob@laptop");
@@ -360,15 +381,25 @@ describe("forget command", () => {
     assert.deepEqual(removedSets, []);
   });
 
-  it("leaves the set in the bucket when a backup lands while the prompt is open", async () => {
+  it("leaves the set in the bucket when a backup lands while the prompt is open, and says so", async () => {
+    // The prompt said the set would leave the bucket too.
     stdin.isTTY = true;
     promptAnswer = true;
     whilePrompting = () => {
       remoteSnapshots = [...remoteSnapshots, "20260613T0915"];
     };
+    const warned = mock.method(console, "warn", () => {});
     await forget(["20260612T0915", "20260611T0915"], { set: "photos" });
+    const said = warned.mock.calls
+      .map(({ arguments: [text] }) => text)
+      .join("\n");
+    warned.mock.restore();
 
     assert.deepEqual(removedSets, []);
+    assert.match(
+      said,
+      /Set 'photos' has a snapshot in the bucket again, so it stays\.\n\nRecord of this removal/,
+    );
   });
 
   it("leaves the set in the bucket while a backup of it runs, and says how to take it out", async () => {

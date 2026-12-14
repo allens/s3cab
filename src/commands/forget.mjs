@@ -311,26 +311,49 @@ export async function forget(snapshots = [], options = {}) {
   console.warn(
     `Forgetting removes snapshots, not the objects they point at; ` +
       `reclaim unreferenced ones with:\n  ${shellCommand(`s3cab cleanup ${set.bucket}`)}\n\n` +
-      (outcome && "stray" in outcome
-        ? `Set '${set.name}' had no other snapshot, so ` +
-          (outcome.stray.length > 0
-            ? `s3cab took its records out of the bucket too. `
-            : `it has left the bucket too. `) +
-          `To back it up again:\n  ${shellCommand(`s3cab takeover ${set.name}`)}\n\n` +
-          strayParagraph(set, outcome.stray)
-        : outcome && "uploads" in outcome
-          ? backupRunningParagraph(set, snapshots, outcome.uploads)
-          : outcome && "notHeld" in outcome
-            ? `Set '${set.name}' stays in the bucket: ` +
-              (outcome.notHeld.holder
-                ? `${outcome.notHeld.holder} took it over`
-                : `its marker stopped naming this machine`) +
-              ` while this ran.\n\n`
-            : ``) +
+      (outcome ? takeOutParagraph(set, snapshots, outcome) : ``) +
       `Record of this removal:\n  ${auditPath}`,
   );
 
   return { set: set.name, snapshots, forgotten: true };
+}
+
+/**
+ * What became of a set whose last snapshots `forget` removed: it left the
+ * bucket, or why it stays.
+ * @param {ReturnType<typeof loadSet>} set
+ * @param {string[]} snapshots - The snapshots named, for the command to run again
+ * @param {Awaited<ReturnType<typeof takeOut>>} outcome
+ * @returns {string}
+ */
+function takeOutParagraph(set, snapshots, outcome) {
+  if ("stray" in outcome) {
+    return (
+      `Set '${set.name}' had no other snapshot, so ` +
+      (outcome.stray.length > 0
+        ? `s3cab took its records out of the bucket too. `
+        : `it has left the bucket too. `) +
+      `To back it up again:\n  ${shellCommand(`s3cab takeover ${set.name}`)}\n\n` +
+      strayParagraph(set, outcome.stray)
+    );
+  }
+  if ("uploads" in outcome) {
+    return backupRunningParagraph(set, snapshots, outcome.uploads);
+  }
+  if ("left" in outcome) {
+    return `Set '${set.name}' has a snapshot in the bucket again, so it stays.\n\n`;
+  }
+  const { holder } = outcome.notHeld;
+  if (holder) {
+    return `Set '${set.name}' stays in the bucket: ${holder} took it over while this ran.\n\n`;
+  }
+  return (
+    `Set '${set.name}' stays in the bucket with no holder: its marker stopped ` +
+    `naming this machine while this ran. To take it out, run these at a ` +
+    `terminal (any snapshot name will do):\n` +
+    `  ${shellCommand(`s3cab takeover ${set.name}`)}\n` +
+    `  ${shellCommand(`s3cab forget --set ${set.name} <snapshot>`)}\n\n`
+  );
 }
 
 /**
