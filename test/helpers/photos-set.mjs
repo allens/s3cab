@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bucket, filesAt, scale, sets, timeline } from "./story.mjs";
+import { homeEnv } from "./temp-home.mjs";
 import { writeSnapshot } from "./write-snapshot.mjs";
 
 /** @import { BackupResult } from "../../src/commands/backup.mjs" */
@@ -39,13 +40,7 @@ export async function photosSet(root, snapshots, folder = "Pictures") {
     run: (...args) =>
       spawnSync(process.execPath, [CLI, ...args], {
         encoding: "utf8",
-        // An exported S3CAB_HOME would beat HOME; undefined leaves it out.
-        env: {
-          ...process.env,
-          HOME: home,
-          USERPROFILE: home,
-          S3CAB_HOME: undefined,
-        },
+        env: homeEnv(home),
       }),
   };
 }

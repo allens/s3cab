@@ -1,7 +1,8 @@
 # A health report says all is well only of what it checked
 
-**Status:** accepted & implemented (2026-11-05). Extends [0042](0042-verify-bucket-operand.md)'s
-exit rule; amends the `#error` exit rule in [guide/format.md](../../guide/format.md).
+**Status:** accepted & implemented (2026-11-05); amended 2026-12-13 (§5's refusal names
+retiring the set). Extends [0042](0042-verify-bucket-operand.md)'s exit rule; amends the
+`#error` exit rule in [guide/format.md](../../guide/format.md).
 
 ## Context
 
@@ -96,7 +97,11 @@ report says what it didn't.**
    interlock: such a set references nothing, so everything only its lost snapshots referenced
    would read as orphaned. The refusal names each set and what to run on the machine that
    holds it: `takeover`, in case the marker went with the snapshots, then upload its
-   snapshots again or back it up. A dry run still reports, and says a real run would refuse.
+   snapshots again or back it up. It also names retiring the set from any machine,
+   `takeover <set> --bucket <bucket>` then `forget` at a terminal, which works on a set only
+   s3cab's config copy names since `takeover` accepts one
+   ([0108](0108-set-ownership.md) §10, amended 2026-12-13). A dry run still reports, and says
+   a real run would refuse.
    A retired set can't trip it, since `forget` took it out of the bucket (§1). `forget` of a
    set that already has no snapshots takes it out only after a prompt saying what `cleanup`
    then deletes, and never under `--force`: that would end this refusal unseen.

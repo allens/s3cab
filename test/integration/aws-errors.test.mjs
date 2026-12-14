@@ -3,9 +3,8 @@ import { describe, it } from "node:test";
 import { inspect } from "node:util";
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { resolveCredentials } from "../../src/lib/auth.mjs";
-import { customEndpoint } from "../../src/lib/env.mjs";
 import { redactEchoedCredentials } from "../../src/lib/error.mjs";
-import { clientConfig } from "../../src/lib/s3.mjs";
+import { clientConfig, customEndpoint } from "../../src/lib/s3.mjs";
 import { bucket } from "../helpers/integration.mjs";
 
 /** @import { AwsCredentialIdentity } from "@aws-sdk/types" */
@@ -13,7 +12,8 @@ import { bucket } from "../helpers/integration.mjs";
 // What AWS S3 itself echoes back when it turns a request down. The stand-in
 // replies in src/lib/error.test.mjs are written to match these.
 const credentials = await resolveCredentials();
-const skip = customEndpoint()
+const endpoint = await customEndpoint();
+const skip = endpoint
   ? "measures AWS S3's own replies, and a custom endpoint is set"
   : !credentials.sessionToken &&
     "needs temporary credentials (SSO, a role), as CI's are";

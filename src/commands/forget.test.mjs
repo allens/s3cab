@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import { enumeration } from "../../test/helpers/enumeration.mjs";
 import { useTempHome } from "../../test/helpers/temp-home.mjs";
+import { NotHeldError } from "../lib/error.mjs";
 
 /** @import { RecordedDeletion } from "../lib/deletion-record.mjs" */
 /** @import { ReferencedResult } from "../lib/referenced.mjs" */
@@ -60,6 +61,8 @@ let headCalls = [];
 let headFailure;
 /** @type {Error | undefined} what the holder check refuses with, if it does */
 let notHeld;
+/** How many holder checks pass before `notHeld` is thrown. */
+let checksBeforeRefusal = 0;
 /** @type {{ id: string }[]} the backups of the set that are running */
 let runningUploads = [];
 
@@ -133,7 +136,7 @@ mock.module("../lib/prompt.mjs", {
 mock.module("../lib/set-marker.mjs", {
   exports: {
     assertHeld: async () => {
-      if (notHeld) {
+      if (notHeld && checksBeforeRefusal-- <= 0) {
         throw notHeld;
       }
     },
@@ -205,6 +208,7 @@ beforeEach(() => {
   headCalls = [];
   headFailure = undefined;
   notHeld = undefined;
+  checksBeforeRefusal = 0;
   runningUploads = [];
   stdout = [];
   console.log = (/** @type {unknown[]} */ ...args) =>
@@ -283,6 +287,71 @@ describe("forget command", () => {
     assert.deepEqual(removedSets, [["b1", "photos"]]);
   });
 
+  it("leaves the set with a machine that took it over after the deletes, and records them", async () => {
+    // The check before the deletes passed; the one inside the retire lock
+    // doesn't, so the snapshots are gone and the set is the new holder's.
+    notHeld = new NotHeldError("taken over", "bob@laptop");
+    checksBeforeRefusal = 2;
+    const warned = mock.method(console, "warn", () => {});
+    const result = await forget(["20260612T0915", "20260611T0915"], {
+      set: "photos",
+      force: true,
+    });
+    const said = warned.mock.calls
+      .map(({ arguments: [text] }) => text)
+      .join("\n");
+    warned.mock.restore();
+
+    assert.deepEqual(result, {
+      set: "photos",
+      snapshots: ["20260612T0915", "20260611T0915"],
+      forgotten: true,
+    });
+    assert.equal(deleteCalls.length, 2);
+    assert.deepEqual(removedSets, []);
+    assert.match(
+      said,
+      /Set 'photos' stays in the bucket: bob@laptop took it over while this ran\.\n\nRecord of this removal/,
+    );
+    assert.equal(auditRecords().length, 1);
+  });
+
+  it("says how to take out a set left with no holder after the deletes", async () => {
+    // `cleanup` refuses over a set with no snapshots and no holder.
+    notHeld = new NotHeldError("no holder", undefined);
+    checksBeforeRefusal = 2;
+    const warned = mock.method(console, "warn", () => {});
+    await forget(["20260612T0915", "20260611T0915"], {
+      set: "photos",
+      force: true,
+    });
+    const said = warned.mock.calls
+      .map(({ arguments: [text] }) => text)
+      .join("\n");
+    warned.mock.restore();
+
+    assert.deepEqual(removedSets, []);
+    assert.match(
+      said,
+      /Set 'photos' stays in the bucket with no holder[\s\S]*\n {2}s3cab takeover photos\n {2}s3cab forget --set photos <snapshot>\n\nRecord of this removal/,
+    );
+  });
+
+  it("refuses to take out a set with no snapshots once another machine took it over", async () => {
+    remoteSnapshots = [];
+    notHeld = new NotHeldError("taken over", "bob@laptop");
+    checksBeforeRefusal = 1;
+    stdin.isTTY = true;
+    promptAnswer = true;
+
+    await assert.rejects(
+      () => forget(["20260612T0915"], { set: "photos" }),
+      /taken over/,
+    );
+    assert.deepEqual(removedSets, []);
+    assert.deepEqual(auditRecords(), []);
+  });
+
   it("names a file s3cab didn't write that keeps a set it took out in the bucket", async () => {
     // Such a file still names the set, so verify and cleanup see it: "has left
     // the bucket" would be false, and the user needs the key to finish.
@@ -312,15 +381,25 @@ describe("forget command", () => {
     assert.deepEqual(removedSets, []);
   });
 
-  it("leaves the set in the bucket when a backup lands while the prompt is open", async () => {
+  it("leaves the set in the bucket when a backup lands while the prompt is open, and says so", async () => {
+    // The prompt said the set would leave the bucket too.
     stdin.isTTY = true;
     promptAnswer = true;
     whilePrompting = () => {
       remoteSnapshots = [...remoteSnapshots, "20260613T0915"];
     };
+    const warned = mock.method(console, "warn", () => {});
     await forget(["20260612T0915", "20260611T0915"], { set: "photos" });
+    const said = warned.mock.calls
+      .map(({ arguments: [text] }) => text)
+      .join("\n");
+    warned.mock.restore();
 
     assert.deepEqual(removedSets, []);
+    assert.match(
+      said,
+      /Set 'photos' has a snapshot in the bucket again, so it stays\.\n\nRecord of this removal/,
+    );
   });
 
   it("leaves the set in the bucket while a backup of it runs, and says how to take it out", async () => {

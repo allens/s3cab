@@ -34,11 +34,13 @@ describe("readProviderConfig", () => {
     });
   });
 
-  it("reads the endpoint through customEndpoint (the _S3 ?? plain fallback)", () => {
-    const config = readProviderConfig({
-      AWS_ENDPOINT_URL: "https://s3.example",
-    });
-    assert.equal(config.endpoint, "https://s3.example");
+  it("reads AWS_ENDPOINT_URL when AWS_ENDPOINT_URL_S3 is absent or empty", () => {
+    for (const bag of [
+      { AWS_ENDPOINT_URL: "https://s3.example" },
+      { AWS_ENDPOINT_URL_S3: "", AWS_ENDPOINT_URL: "https://s3.example" },
+    ]) {
+      assert.equal(readProviderConfig(bag).endpoint, "https://s3.example");
+    }
   });
 
   it("treats a non-'1' S3CAB_RA as not Roles Anywhere (isRolesAnywhereMode's one rule)", () => {

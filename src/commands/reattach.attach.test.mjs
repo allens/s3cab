@@ -111,6 +111,7 @@ describe("reattach", () => {
   it("attaches a set another client wrote, with no marker and no config", async () => {
     await using dir = await mkTmpDir();
     useTempHome(dir.path);
+    texts.set("s3://b/snapshots/photos/20260801T0900.tsv.gz", "");
 
     const result = await reattach("photos", [], { bucket: "b" });
 
@@ -118,15 +119,37 @@ describe("reattach", () => {
     assert.equal(result.held, false);
   });
 
+  // The sets `cleanup` refuses over, so each can be taken over and retired.
+  for (const [what, key] of /** @type {const} */ ([
+    ["s3cab's config copy", "s3://b/.s3cab/sets/photos/dirs.txt"],
+    [
+      "a key under its folder s3cab didn't write",
+      "s3://b/snapshots/photos/notes.txt",
+    ],
+  ])) {
+    it(`attaches a set only ${what} names`, async () => {
+      await using dir = await mkTmpDir();
+      useTempHome(dir.path);
+      remoteSnapshots = [];
+      texts.set(key, "x");
+
+      const result = await reattach("photos", [], { bucket: "b" });
+
+      assert.equal(result.set, "photos");
+      assert.equal(result.held, false);
+    });
+  }
+
   it("names the sets the bucket does hold when it has no such set", async () => {
     await using dir = await mkTmpDir();
     useTempHome(dir.path);
     remoteSnapshots = [];
     texts.set("s3://b/snapshots/docs.info", BOBS);
+    texts.set("s3://b/.s3cab/sets/notes/dirs.txt", "D:\\Notes\n");
 
     await assert.rejects(
       () => reattach("photos", [], { bucket: "b" }),
-      /No backup set 'photos' in bucket 'b'[\s\S]*docs/,
+      /No backup set 'photos' in bucket 'b'\.\nSets in this bucket:\n {2}docs\n {2}notes$/,
     );
   });
 });

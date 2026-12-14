@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { mkdtempDisposable } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { customEndpoint } from "./s3.mjs";
 
 // Tests for env.mjs's env loading (see docs/design/auth.md). The one s3cab layer
 // is a set's env file, applied by loadSet over the ambient shell (ADR-0055).
@@ -209,6 +210,36 @@ describe("a set's credentials over the shell's", () => {
     assert.equal(process.env.AWS_PROFILE, "shellprof");
     assert.equal(process.env.AWS_ACCESS_KEY_ID, "AKIAFROMSHELL");
     assert.equal(process.env.AWS_SESSION_TOKEN, "shell-token");
+  });
+});
+
+describe("a set's endpoint over the shell's", () => {
+  it("a set's AWS_ENDPOINT_URL beats an AWS_ENDPOINT_URL_S3 exported in the shell", async () => {
+    await using dir = await mkTmpDir();
+    const t = await setup(dir.path);
+    // Never the real ~/.aws/config.
+    process.env.AWS_CONFIG_FILE = join(dir.path, "config");
+    process.env.AWS_ENDPOINT_URL_S3 = "https://shell.example";
+    // Hand-written, as the env file invites: `provider --endpoint` writes the
+    // `_S3` spelling.
+    t.set("media", "S3CAB_BUCKET=b\nAWS_ENDPOINT_URL=https://set.example\n");
+
+    t.loadSet("media");
+
+    assert.equal(await customEndpoint(), "https://set.example");
+  });
+
+  it("a set's AWS_ENDPOINT_URL_S3 leaves the shell's AWS_ENDPOINT_URL for the other services", async () => {
+    await using dir = await mkTmpDir();
+    const t = await setup(dir.path);
+    process.env.AWS_CONFIG_FILE = join(dir.path, "config");
+    process.env.AWS_ENDPOINT_URL = "https://shell.example";
+    t.set("media", "S3CAB_BUCKET=b\nAWS_ENDPOINT_URL_S3=https://set.example\n");
+
+    t.loadSet("media");
+
+    assert.equal(await customEndpoint(), "https://set.example");
+    assert.equal(process.env.AWS_ENDPOINT_URL, "https://shell.example");
   });
 });
 

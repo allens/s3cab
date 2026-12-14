@@ -34,25 +34,6 @@ import { resolveSet } from "./sets.mjs";
 // were retired; the set door is the whole mechanism now.
 
 /**
- * The custom S3 endpoint, if one is configured — present for any S3-compatible
- * provider that isn't AWS (Cloudflare R2, Backblaze B2, Wasabi, …). Its
- * presence is the single `targets-AWS?` signal: a set endpoint means "not AWS",
- * which gates the AWS-only behaviours (region redirects, storage class, SSE —
- * `s3.mjs`) and routes onboarding/guidance (`aws`, `credentialGuidance`).
- *
- * Honours the SDK-native `AWS_ENDPOINT_URL_S3` / `AWS_ENDPOINT_URL` variables
- * rather than inventing new surface (ADR-0005/0006); `provider --endpoint`
- * writes the specific `_S3` form (ADR-0047). Lives here — the env module — so
- * every reader shares one spelling of the fallback chain.
- * @param {NodeJS.Dict<string>} [env] - The variables to read: the process
- *   environment by default (the *effective*, post-layering view), or a
- *   `parseEnvFile` dict to ask about one layer in isolation.
- * @returns {string | undefined}
- */
-export const customEndpoint = (env = process.env) =>
-  env.AWS_ENDPOINT_URL_S3 ?? env.AWS_ENDPOINT_URL;
-
-/**
  * Parse an env file into a plain object, or `{}` if it doesn't exist. Synchronous
  * because `loadSet` is, and it runs on the synchronous path into a command body
  * (before any client is built). Exported so
@@ -143,6 +124,17 @@ const credentialVariables = [
 ];
 
 /**
+ * Remove variables from process.env, and the record of who set them.
+ * @param {string[]} names
+ */
+function unsetEnv(names) {
+  for (const name of names) {
+    delete process.env[name];
+    envSources.delete(name);
+  }
+}
+
+/**
  * Merge values into process.env and record `label` as where they came from, so
  * `envSource` names it instead of "your environment".
  *
@@ -151,16 +143,20 @@ const credentialVariables = [
  * `AWS_SESSION_TOKEN` would go out with them to the set's endpoint. A profile
  * replaces only `AWS_PROFILE`, because one with `credential_source =
  * Environment` signs in with the keys the shell exports; that leans on the SDK
- * ignoring those keys under any other profile (auth.shell-keys.test.mjs).
+ * ignoring those keys under any other profile (auth.shell-keys.test.mjs). A
+ * set's `AWS_ENDPOINT_URL` replaces an exported `AWS_ENDPOINT_URL_S3`, which
+ * the S3 library would otherwise take first (`customEndpoint`, s3.mjs); its
+ * `AWS_ENDPOINT_URL_S3` leaves the shell's `AWS_ENDPOINT_URL` for the other
+ * services, such as STS.
  * @param {NodeJS.Dict<string>} values
  * @param {string} label - e.g. `set 'photos' config`
  */
 export function applyEnv(values, label) {
   if (values.AWS_ACCESS_KEY_ID || values.AWS_SECRET_ACCESS_KEY) {
-    for (const name of credentialVariables) {
-      delete process.env[name];
-      envSources.delete(name);
-    }
+    unsetEnv(credentialVariables);
+  }
+  if (values.AWS_ENDPOINT_URL) {
+    unsetEnv(["AWS_ENDPOINT_URL_S3"]);
   }
   Object.assign(process.env, values);
   for (const key of Object.keys(values)) {

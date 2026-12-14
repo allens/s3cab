@@ -1,17 +1,14 @@
 import { existsSync } from "node:fs";
 import { attachSet } from "../lib/attach.mjs";
-import { loadSet } from "../lib/env.mjs";
 import { MissingArgError, ParseArgsError } from "../lib/error.mjs";
 import {
   claimRemoteSet,
   freshInfo,
-  holding,
   readSetConfig,
   writeClaim,
   writeRemoteInfo,
 } from "../lib/set-marker.mjs";
 import {
-  listSets,
   readSet,
   readSetExclude,
   validateBucketName,
@@ -34,7 +31,9 @@ import { shellCommand } from "../lib/style.mjs";
  *
  * No prompt: it deletes nothing, the old holder can take the set back the same
  * way, and the output names the machine it took over from. On a set this
- * machine already holds it does nothing.
+ * machine already holds it pulls nothing and claims it again, with a new
+ * `CLAIMED`, so a copy of this machine's claim elsewhere (a cloned machine, a
+ * restored `~/.s3cab`) stops matching.
  *
  * @param {string} [name] - The set's name (required)
  * @param {string[]} [directories] - Rejected: a set's directories are edited in its `dirs.txt`
@@ -58,23 +57,14 @@ export async function takeover(name, directories = [], options = {}) {
     );
   }
 
-  if (listSets().includes(name)) {
-    const here = loadSet(name);
-    const { held } = await holding(here.bucket, name, here.claimPath);
-    if (held) {
-      console.warn(
-        `This machine already holds '${name}' (bucket '${here.bucket}'). Nothing to do.`,
-      );
-      return here;
-    }
-  }
-
   console.warn(`Taking over '${name}'…`);
-  const { set, info } = await attachSet(name, options.bucket);
+  const { set, info, held } = await attachSet(name, options.bucket);
 
-  // A file this machine already has is its own say on what to back up.
-  const needDirs = !existsSync(set.dirsPath);
-  const needExclude = readSetExclude(name) === undefined;
+  // A file this machine already has is its own say on what to back up, and on
+  // a set it holds so is a missing one: the bucket's copy may predate its
+  // removal.
+  const needDirs = !held && !existsSync(set.dirsPath);
+  const needExclude = !held && readSetExclude(name) === undefined;
   let pulledDirs = false;
   if (needDirs || needExclude) {
     const { dirs, exclude } = await readSetConfig(set.bucket, name);
@@ -103,9 +93,12 @@ export async function takeover(name, directories = [], options = {}) {
   writeClaim(set.claimPath, claim);
 
   console.warn(
-    info?.owner
-      ? `Took over '${name}' from ${info.owner}, whose backups of it will now be refused.`
-      : `Claimed '${name}', which had no holder.`,
+    held
+      ? `Claimed '${name}' again. Any copy of this machine's claim elsewhere, ` +
+          `such as a cloned machine or a restored ~/.s3cab, no longer holds it.`
+      : info?.owner
+        ? `Took over '${name}' from ${info.owner}, whose backups of it will now be refused.`
+        : `Claimed '${name}', which had no holder.`,
   );
   const taken = readSet(name);
   if (taken.dirs.length === 0) {

@@ -202,6 +202,34 @@ describe("snapshot", () => {
     );
   });
 
+  it("writes @SET ENDPOINT from an endpoint_url in the AWS config file", async (t) => {
+    const workDir = copyFixtureToWorkDir("before", t);
+    const home = useTempHome(workDir());
+    writeSet("photos", { dirs: [realpathSync.native(workDir())], bucket: "b" });
+    for (const name of [
+      "AWS_ENDPOINT_URL_S3",
+      "AWS_ENDPOINT_URL",
+      "AWS_PROFILE",
+      "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
+    ]) {
+      delete process.env[name]; // restored by afterEach
+    }
+    process.env.AWS_CONFIG_FILE = workDir("aws-config");
+    writeFileSync(
+      process.env.AWS_CONFIG_FILE,
+      "[default]\nendpoint_url = https://provider.test\n",
+    );
+
+    await snapshot("photos", { rehash: true, debug: true });
+
+    assert.deepEqual(
+      debugRows(home).filter(
+        ([type, name]) => type === "@SET" && name === "ENDPOINT",
+      ),
+      [["@SET", "ENDPOINT", "", "", "https://provider.test"]],
+    );
+  });
+
   // `dirs.txt` is hand-edited (ADR-0052), so a member directory can be spelled
   // in any casing Windows accepts, while the rows are canonical — the walk
   // realpaths each root. A `@SET DIR` row in the raw spelling would disagree

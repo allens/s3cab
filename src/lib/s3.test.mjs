@@ -18,6 +18,7 @@ import {
   bucketPolicy,
   bucketVersioning,
   clientConfig,
+  customEndpoint,
   formatUploadProgress,
   getText,
   isAnyNotFound,
@@ -92,7 +93,11 @@ const amzHeaders = (request) =>
     .map((h) => h.toLowerCase())
     .filter((h) => h.startsWith("x-amz-"));
 
-const ENDPOINT_VARS = ["AWS_ENDPOINT_URL_S3", "AWS_ENDPOINT_URL"];
+const ENDPOINT_VARS = [
+  "AWS_ENDPOINT_URL_S3",
+  "AWS_ENDPOINT_URL",
+  "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS",
+];
 
 /** @type {Record<string, string | undefined>} */
 let savedEnv;
@@ -117,17 +122,21 @@ afterEach(() => {
 });
 
 /**
- * Capture the PutObject request that `putFile` would send for the current env,
+ * Capture the PutObject request that `putFile` would send through `endpoint`,
  * built from the real `clientConfig()` + `putObjectParams()`. `putObjectParams`
  * is pure (putFile supplies the Body stream), so the test needs no real file; a
  * small string Body lets the raw command serialize cleanly, and the header gating
  * under test is independent of the body.
+ * @param {string} [endpoint] - None means AWS.
  * @returns {Promise<any>}
  */
-function putRequest() {
-  const params = putObjectParams("s3://bucket/key", { noClobber: false });
+function putRequest(endpoint) {
+  const params = putObjectParams("s3://bucket/key", {
+    noClobber: false,
+    endpoint,
+  });
   return captureRequest(
-    clientConfig(),
+    clientConfig(endpoint),
     new PutObjectCommand({ ...params, Body: "hello" }),
   );
 }
@@ -404,13 +413,101 @@ describe("clientConfig connection reuse", () => {
   });
 });
 
-describe("off-AWS upload request shaping (custom endpoint)", () => {
+// Each source the SDK takes an endpoint from. `customEndpoint` asks the SDK's
+// internal hook, so these are what catch an SDK update that moves it: s3cab
+// would otherwise take every endpoint for AWS.
+describe("customEndpoint", () => {
+  /** The SDK's other endpoint inputs; the file-wide hooks clear `ENDPOINT_VARS`. */
+  const CONFIG_VARS = ["AWS_CONFIG_FILE", "AWS_PROFILE"];
+  /** @type {Record<string, string | undefined>} */
+  let saved;
+  /** @type {string} */
+  let dir;
+  /** @type {string} */
+  let configFile;
+
   beforeEach(() => {
-    process.env.AWS_ENDPOINT_URL_S3 = "https://s3.example-provider.test";
+    saved = Object.fromEntries(CONFIG_VARS.map((v) => [v, process.env[v]]));
+    for (const v of CONFIG_VARS) {
+      delete process.env[v];
+    }
+    // Never the real ~/.aws/config, and a new path each time: the SDK reads a
+    // config file once per path and keeps it.
+    dir = mkdtempSync(join(tmpdir(), "s3cab-endpoint-"));
+    configFile = join(dir, "config");
+    process.env.AWS_CONFIG_FILE = configFile;
   });
 
+  afterEach(() => {
+    for (const v of CONFIG_VARS) {
+      if (saved[v] === undefined) {
+        delete process.env[v];
+      } else {
+        process.env[v] = saved[v];
+      }
+    }
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("is none when nothing names one", async () => {
+    assert.equal(await customEndpoint(), undefined);
+  });
+
+  it("takes AWS_ENDPOINT_URL_S3 over AWS_ENDPOINT_URL", async () => {
+    process.env.AWS_ENDPOINT_URL_S3 = "https://s3-only.test";
+    process.env.AWS_ENDPOINT_URL = "https://every-service.test";
+    assert.equal(await customEndpoint(), "https://s3-only.test");
+  });
+
+  it("takes AWS_ENDPOINT_URL over the config file", async () => {
+    writeFileSync(
+      configFile,
+      "[default]\nendpoint_url = https://config.test\n",
+    );
+    process.env.AWS_ENDPOINT_URL = "https://every-service.test";
+    assert.equal(await customEndpoint(), "https://every-service.test");
+  });
+
+  it("skips an empty AWS_ENDPOINT_URL_S3, as the SDK does", async () => {
+    process.env.AWS_ENDPOINT_URL_S3 = "";
+    process.env.AWS_ENDPOINT_URL = "https://every-service.test";
+    assert.equal(await customEndpoint(), "https://every-service.test");
+  });
+
+  it("takes endpoint_url from the profile in the config file", async () => {
+    writeFileSync(
+      configFile,
+      "[default]\nendpoint_url = https://config.test\n",
+    );
+    assert.equal(await customEndpoint(), "https://config.test");
+  });
+
+  it("takes endpoint_url from the profile's services section", async () => {
+    writeFileSync(
+      configFile,
+      "[profile work]\nservices = provider\n" +
+        "[services provider]\ns3 =\n  endpoint_url = https://services.test\n",
+    );
+    process.env.AWS_PROFILE = "work";
+    assert.equal(await customEndpoint(), "https://services.test");
+  });
+
+  it("is none under AWS_IGNORE_CONFIGURED_ENDPOINT_URLS, which the SDK obeys", async () => {
+    writeFileSync(
+      configFile,
+      "[default]\nendpoint_url = https://config.test\n",
+    );
+    process.env.AWS_ENDPOINT_URL_S3 = "https://s3-only.test";
+    process.env.AWS_IGNORE_CONFIGURED_ENDPOINT_URLS = "true";
+    assert.equal(await customEndpoint(), undefined);
+  });
+});
+
+describe("off-AWS upload request shaping (custom endpoint)", () => {
+  const endpoint = "https://s3.example-provider.test";
+
   it("omits the integrity checksum, SSE, and storage-class headers", async () => {
-    const request = await putRequest();
+    const request = await putRequest(endpoint);
     const headers = amzHeaders(request);
 
     assert.ok(
@@ -438,7 +535,7 @@ describe("off-AWS upload request shaping (custom endpoint)", () => {
   });
 
   it("sends no x-amz-meta-* metadata at all", async () => {
-    const request = await putRequest();
+    const request = await putRequest(endpoint);
     const headers = amzHeaders(request);
     // An object under objects/<sha256> is content, not a file: dedup shares it across
     // many paths, so per-file facts stamped here would name an arbitrary one of them.
@@ -644,7 +741,7 @@ describe("requestErrorRelay", () => {
     /** @type {Error} */ cause,
     /** @type {any} */ input = {},
   ) =>
-    requestErrorRelay(0)(async () => {
+    requestErrorRelay({ windowMs: 0 })(async () => {
       throw cause;
     })({ input });
 
@@ -875,7 +972,9 @@ describe("requestErrorRelay network retries", () => {
       throw dropped();
     };
     const output = await captureStderr(async () => {
-      await assert.rejects(requestErrorRelay(50)(next)({ input: {} }));
+      await assert.rejects(
+        requestErrorRelay({ windowMs: 50 })(next)({ input: {} }),
+      );
     });
     assert.ok(
       !output.includes("Back online"),
@@ -907,7 +1006,7 @@ describe("requestErrorRelay network retries", () => {
     // A 50ms window, so the give-up path is testable without waiting out the
     // production two minutes.
     await assert.rejects(
-      requestErrorRelay(50)(next)({ input: {} }),
+      requestErrorRelay({ windowMs: 50 })(next)({ input: {} }),
       (/** @type {any} */ error) => {
         assert.match(error.message, /the request didn't get through/);
         return true;
@@ -931,7 +1030,10 @@ describe("requestErrorRelay network retries", () => {
       }
       return "ok";
     };
-    assert.equal(await requestErrorRelay(50)(next)({ input: {} }), "ok");
+    assert.equal(
+      await requestErrorRelay({ windowMs: 50 })(next)({ input: {} }),
+      "ok",
+    );
     assert.equal(calls, 2, "a slow first failure must not consume the window");
   });
 
@@ -1347,12 +1449,13 @@ const discard = () =>
   });
 
 /** Env this suite owns; saved and restored so the request-shaping suites stay clean. */
-const AWS_VARS = [
+const SUITE_ENV = [
   "AWS_ACCESS_KEY_ID",
   "AWS_SECRET_ACCESS_KEY",
   "AWS_SESSION_TOKEN",
   "AWS_PROFILE",
   "AWS_REGION",
+  "S3CAB_RA",
 ];
 
 describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)", () => {
@@ -1552,7 +1655,7 @@ describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)",
 
   beforeEach(() => {
     savedEnv = {};
-    for (const v of AWS_VARS) {
+    for (const v of SUITE_ENV) {
       savedEnv[v] = process.env[v];
     }
     const { port } = /** @type {AddressInfo} */ (server.address());
@@ -1563,6 +1666,7 @@ describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)",
     process.env.AWS_SECRET_ACCESS_KEY = "test";
     delete process.env.AWS_SESSION_TOKEN;
     delete process.env.AWS_PROFILE; // static env creds must beat any host profile
+    delete process.env.S3CAB_RA; // the shell's Roles Anywhere marker: see resolveCredentials
     process.env.AWS_REGION = "us-east-1";
     seen = [];
     conditions = new Map();
@@ -1579,7 +1683,7 @@ describe("putFile / putText / getText / bucketVersioning (fake S3 on loopback)",
   });
 
   afterEach(() => {
-    for (const v of AWS_VARS) {
+    for (const v of SUITE_ENV) {
       if (savedEnv[v] === undefined) {
         delete process.env[v];
       } else {

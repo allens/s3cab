@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtempDisposable } from "node:fs/promises";
 import { hostname, userInfo } from "node:os";
 import { join } from "node:path";
@@ -14,8 +14,6 @@ import { useTempHome } from "../../test/helpers/temp-home.mjs";
 
 /** @type {Map<string, string>} the bucket's text objects, by URI */
 const texts = new Map();
-/** @type {string[]} every text object written, by URI */
-let puts = [];
 
 mock.module("../lib/s3.mjs", {
   exports: s3Seam({
@@ -28,9 +26,15 @@ mock.module("../lib/s3.mjs", {
       if (noClobber && texts.has(uri)) {
         return false;
       }
-      puts.push(uri);
       texts.set(uri, content);
       return true;
+    },
+    listObjects: async function* (/** @type {string} */ uri) {
+      for (const key of texts.keys()) {
+        if (key.startsWith(uri)) {
+          yield { Key: key.slice("s3://b/".length) };
+        }
+      }
     },
   }),
 });
@@ -73,7 +77,6 @@ let warnings = [];
 beforeEach(() => {
   savedEnv = { ...process.env };
   texts.clear();
-  puts = [];
   warnings = [];
   mock.method(console, "warn", (/** @type {unknown[]} */ ...args) =>
     warnings.push(args.join(" ")),
@@ -134,6 +137,7 @@ describe("takeover", () => {
     // config. The conditional create stands in for the rewrite.
     await using dir = await mkTmpDir();
     useTempHome(dir.path);
+    texts.set("s3://b/snapshots/photos/20260801T0900.tsv.gz", "");
 
     const set = await takeover("photos", [], { bucket: "b" });
 
@@ -160,18 +164,24 @@ describe("takeover", () => {
     assert.equal(readFileSync(set.excludePath, "utf8"), "mine\n");
   });
 
-  it("does nothing on a set this machine already holds", async () => {
+  it("claims again a set this machine already holds, so a copy of its claim stops matching", async () => {
     await using dir = await mkTmpDir();
     useTempHome(dir.path);
     const here = writeSet("photos", { dirs: [dir.path], bucket: "b" });
     const mine = `OWNER=${me}\nCLAIMED=2026-01-01T00:00:00.000Z\nCREATED=2025-06-01T00:00:00.000Z\n`;
     texts.set(INFO, mine);
     writeFileSync(here.claimPath, mine);
+    // The bucket's copy predates the user removing exclude.txt here.
+    texts.set(EXCLUDE, "*.tmp\n");
 
     await takeover("photos", [], {});
 
-    assert.deepEqual(puts, []);
-    assert.equal(texts.get(INFO), mine);
-    assert.match(warnings.join("\n"), /already holds 'photos'/);
+    const info = fields(texts.get(INFO));
+    assert.equal(info.OWNER, me);
+    assert.equal(info.CREATED, "2025-06-01T00:00:00.000Z");
+    assert.notEqual(info.CLAIMED, "2026-01-01T00:00:00.000Z");
+    assert.equal(readFileSync(here.claimPath, "utf8"), texts.get(INFO));
+    assert.match(warnings.join("\n"), /Claimed 'photos' again/);
+    assert.equal(existsSync(here.excludePath), false, "exclude.txt came back");
   });
 });
